@@ -55,11 +55,11 @@ def kept(p, skip):
     (["grão", "espinafres"], "vegetarian"),
 ])
 def test_protein(ingredients, expected):
-    assert k.protein(ingredients) == expected
+    assert k.protein_of(ingredients) == expected
 
 
 def test_declared_protein_wins():
-    assert k.protein(["frango"], "fish") == "fish"
+    assert k.protein_of(["frango"], "fish") == "fish"
 
 
 
@@ -430,6 +430,69 @@ def test_find_recipes_lists_those_named_first(library):
     assert asyncio.run(k.find_recipes("salmões")) == "2 receita(s):\n" + page("Pratos/Salmão no forno") + "\n" + page("Sopas/Sopa de peixe")
     assert asyncio.run(k.find_recipes("salmão", "Sopas")) == "1 receita(s):\n" + page("Sopas/Sopa de peixe")
     assert asyncio.run(k.find_recipes("lagosta")) == "Nenhuma receita com 'lagosta'."
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """No reranker unless a test brings one."""
+    def unreachable(req, timeout):
+        raise OSError("offline")
+    monkeypatch.setattr(k.urllib.request, "urlopen", unreachable)
+
+
+class Reply:
+    def __init__(self, data):
+        self.data = json.dumps(data).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return self.data
+
+
+@pytest.fixture
+def reranker(monkeypatch):
+    """A reranker that scores each card by the given {dish name: score}, and keeps the cards it was sent."""
+    seen, scores = [], {}
+
+    def rerank(req, timeout):
+        docs = json.loads(req.data)["documents"]
+        seen.extend(docs)
+        ranked = sorted(((scores.get(d.split(" (")[0], 0.0), i) for i, d in enumerate(docs)), reverse=True)
+        return Reply({"results": [{"index": i, "relevance_score": s} for s, i in ranked]})
+    monkeypatch.setattr(k.urllib.request, "urlopen", rerank)
+    return seen, scores
+
+
+def test_a_description_returns_the_closest_recipes_and_says_so(library, reranker):
+    _, scores = reranker
+    scores |= {"Sopa de legumes": 0.9, "Frango assado": 0.6, "Bolo de iogurte": 0.2}   # the cake is below the bar
+    assert asyncio.run(k.find_recipes("algo leve")) == (
+        "Nenhuma com todas as palavras de 'algo leve'; as mais próximas: 2 receita(s):\n"
+        + page("Sopas/Sopa de legumes") + "\n" + page("Pratos/Frango assado"))
+
+
+def test_words_that_match_never_reach_the_reranker(library, reranker):
+    seen, _ = reranker
+    assert asyncio.run(k.find_recipes("frango")) == "1 receita(s):\n" + page("Pratos/Frango assado")
+    assert seen == []
+
+
+def test_limits_and_protein_apply_to_every_recipe(library, reranker):
+    seen, scores = reranker
+    scores |= {"Frango assado": 0.9, "Bacalhau com natas": 0.9, "Sopa de legumes": 0.9}
+    assert asyncio.run(k.find_recipes("alho", protein="fish")) == "1 receita(s):\n" + page("Pratos/Bacalhau com natas")
+    assert asyncio.run(k.find_recipes("jantar quente", max_minutes=50, protein="vegetarian")).endswith(page("Sopas/Sopa de legumes"))
+    assert [d.split(" (")[0] for d in seen] == ["Bolo de iogurte", "Sopa de legumes"]   # the 60-minute chicken was never sent
+    assert seen[1] == "Sopa de legumes (Sopas). 40 min. Dificuldade: easy. Ingredientes: cenoura, alho."
+
+
+def test_no_reranker_means_nothing_found(library):
+    assert asyncio.run(k.find_recipes("algo leve", max_minutes=20, protein="vegetarian")) == "Nenhuma receita com 'algo leve' (até 20 min, vegetariano)."
 
 
 def test_a_change_for_an_ingredient_picks_a_main_with_it(library, fake_cookidoo, monday):

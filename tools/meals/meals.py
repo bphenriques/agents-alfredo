@@ -7,6 +7,8 @@ import json
 import random
 import re
 import subprocess
+import sys
+import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -23,6 +25,10 @@ SITE = "@site@"
 COOK = "@cook@"
 COOKIDOO = "@cookidoo@"
 COOKIDOO_TIMEOUT = 120   # seconds; a hung network must not hang the chat
+MODEL_URL = "@modelUrl@"
+RERANK_MODEL = "@rerankModel@"
+RERANK_TIMEOUT = 60   # seconds; the server may be swapping its models, which takes up to 40
+CLOSEST, CLOSE_ENOUGH = 8, 0.5   # how many recipes a description returns, and the least relevance each needs
 
 # Whole words (plurals too) in ingredient names, Portuguese and English. Animals and processed meats only: cuts such
 # as "lombo" name fish as often as meat. A recipe's `protein:` metadata wins over these.
@@ -54,7 +60,7 @@ mcp = MCPServer("meals")
 plan_lock = asyncio.Lock()   # one change to the current plan at a time
 
 
-def protein(ingredients, declared=None):
+def protein_of(ingredients, declared=None):
     if declared:
         return declared
     names = " | ".join(ingredients)
@@ -79,7 +85,7 @@ def library():
             found[course].append({
                 "source": "cookidoo" if meta.get("cookidoo") else "library", "id": ident, "cookidoo_id": meta.get("cookidoo"),
                 "name": f.stem, "url": f"{SITE}/recipe/{quote(ident)}.html",
-                "protein": protein([i["name"] for i in recipe["ingredients"]], meta.get("protein")),
+                "protein": protein_of([i["name"] for i in recipe["ingredients"]], meta.get("protein")),
                 "minutes": meta.get("time"), "difficulty": meta.get("difficulty"), "servings": meta.get("servings"),
                 "rating": next((r for r, t in RATINGS.items() if t in tags), None), "gathering": GATHERING in tags,
                 "ingredients": [i["name"] for i in recipe["ingredients"]],
@@ -671,6 +677,31 @@ def corrected(query, words, dishes):
     return " ".join(fixed) if fixed != query.split() else None
 
 
+def card(dish):
+    """A dish as the reranker reads it: what a description can ask of, without the steps (twice the time, no better)."""
+    parts = [f"{dish['name']} ({dish['path'].split('/')[0]})", dish["minutes"] and f"{dish['minutes']} min",
+             dish["difficulty"] and f"Dificuldade: {dish['difficulty']}", dish["tags"] and f"Etiquetas: {', '.join(dish['tags'])}",
+             f"Ingredientes: {', '.join(dish['ingredients'])}"]
+    return ". ".join(p for p in parts if p) + "."
+
+
+def closest(query, dishes):
+    """The paths of the dishes the reranker finds most relevant to a description, or none when it cannot be reached
+    (the reply then says nothing matched, as before it existed)."""
+    if not dishes:
+        return []
+    body = {"model": RERANK_MODEL, "query": query, "documents": [card(d) for d in dishes], "top_n": CLOSEST,
+            "instruction": "Dado um pedido de alguém sobre o que cozinhar, encontra as receitas que o satisfazem"}
+    req = urllib.request.Request(f"{MODEL_URL}/rerank", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=RERANK_TIMEOUT) as r:
+            results = json.loads(r.read())["results"]
+    except (OSError, ValueError, KeyError) as e:
+        print(f"rerank: {e}", file=sys.stderr)
+        return []
+    return [dishes[x["index"]]["path"] for x in results if x["relevance_score"] >= CLOSE_ENOUGH]
+
+
 def retag(path, rating):
     """Set a recipe's rating tag (None clears it), checked through cook so a frontmatter it cannot rewrite is left as is."""
     tags = read(path)["metadata"]["map"].get("tags") or []
@@ -734,20 +765,33 @@ def groceries(state):
 
 
 @mcp.tool(structured_output=False)
-async def find_recipes(words: str, folder: str | None = None) -> str:
+async def find_recipes(words: str, folder: str | None = None, max_minutes: int | None = None,
+                       difficulty: Literal["easy", "medium", "hard"] | None = None,
+                       protein: Literal["meat", "fish", "vegetarian"] | None = None) -> str:
     """The library's recipes whose name or ingredients hold every word given: a food in any form or language
     config/aisle.conf knows (salmon, salmões and salmão alike), or a word of the name. Pass the user's words as they
-    said them: a misspelt word is corrected to the closest one, and the reply says so. Returns their paths, for
-    read_recipe, each with its page's link to give the user as is, those named so first.
+    said them: a misspelt word is corrected to the closest one, and the reply says so. When no recipe holds them all,
+    for a description such as "algo leve com grão", returns the closest ones instead and says so. Returns their paths,
+    for read_recipe, each with its page's link to give the user as is, those named so first.
 
-    folder: one folder to look in, e.g. "Sopas"."""
+    folder: one folder to look in, e.g. "Sopas" or "Acompanhamentos".
+    max_minutes, difficulty, protein: what every recipe must meet, e.g. protein "vegetarian" for "sem carne nem peixe";
+    the words never carry these."""
+    limit = check(max_minutes, difficulty)
+
     def scan():
         dishes = []
         for f in sorted(LIBRARY.glob(f"{folder or '*'}/*.cook")):
             try:
-                dishes.append({"name": f.stem, "ingredients": [i["name"] for i in read(f)["ingredients"]], "path": f"{f.parent.name}/{f.stem}"})
+                recipe = read(f)
             except subprocess.CalledProcessError:
                 continue
+            meta, ingredients = recipe["metadata"]["map"], [i["name"] for i in recipe["ingredients"]]
+            dish = {"name": f.stem, "ingredients": ingredients, "path": f"{f.parent.name}/{f.stem}",
+                    "minutes": meta.get("time"), "difficulty": meta.get("difficulty"),
+                    "tags": [t for t in meta.get("tags") or [] if t != "cookidoo"]}
+            if within(dish, limit) and protein in (None, protein_of(ingredients, meta.get("protein"))):
+                dishes.append(dish)
         return dishes
 
     def matching(query):
@@ -757,8 +801,11 @@ async def find_recipes(words: str, folder: str | None = None) -> str:
     found, note = matching(words), ""
     if not found and (fixed := corrected(words, known, dishes)):
         found, note = matching(fixed), f"Sem {words!r}; com {fixed!r}: "
+    if not found and (found := await asyncio.to_thread(closest, words, dishes)):
+        note = f"Nenhuma com todas as palavras de {words!r}; as mais próximas: "
     if not found:
-        return f"Nenhuma receita com {words!r}" + (f" em {folder}." if folder else ".")
+        asked = ", ".join(filter(None, [limit and described(limit), protein and PROTEINS[protein]]))
+        return f"Nenhuma receita com {words!r}" + (f" em {folder}" if folder else "") + (f" ({asked})" if asked else "") + "."
     return "\n".join([f"{note}{len(found)} receita(s):", *(f"{path}: {SITE}/recipe/{quote(path)}.html" for path in found[:40]),
                       *(["…"] if len(found) > 40 else [])])
 

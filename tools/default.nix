@@ -1,7 +1,7 @@
 # Alfredo's programs, tested on build. Each sits in its own folder; recipes and language are the modules they share.
 { pkgs, lib, facts }:
 let
-  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model speechUrl calendarsRoot defaultCalendar syncCalendars;
+  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars;
 
   fill = import ./fill.nix { inherit lib; };
   tests = import ./tests.nix { inherit pkgs lib; };
@@ -22,7 +22,7 @@ let
     tokenFile = "${stateRoot}/cookidoo-token.json"; library = "${recipesRoot}/library"; collection = cookidooCollection;
   };
   meals = program "meals" [ pkgs.python3Packages.mcp ] {
-    library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit planFile cook;
+    library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit planFile cook modelUrl rerankModel;
   };
   # Drafts sit beside the library, so the site, plans and shopping lists never see them.
   drafts = program "drafts" [ pkgs.python3Packages.recipe-scrapers ] {

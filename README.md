@@ -31,6 +31,7 @@ alfredo = inputs.agents-alfredo.lib.alfredo {
     recipesUrl = "https://recipes.example.com";
     modelUrl = "http://<inference>:11434/v1";   # OpenAI-compatible base URL
     model = "<model>";
+    rerankModel = "<model>";               # a reranker at modelUrl, for recipe descriptions
     speechUrl = "http://<whisper>/inference";
     cookidooCollection = "<collection>";
     calendarsRoot = "/var/lib/calendars";   # a vdir the host keeps in sync, e.g. with vdirsyncer
