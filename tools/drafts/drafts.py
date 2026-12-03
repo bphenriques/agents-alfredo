@@ -1,18 +1,20 @@
 """Recipe drafts, reviewed in `drafts/` until `promote` moves them into the library (the recipes AGENTS.md has the
 lifecycle). Code checks every number the model gives against the source."""
 import argparse
+import asyncio
 import html as markup
 import json
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import urllib.request
 from fractions import Fraction
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, urlparse
 
+from mcp.server.mcpserver import MCPServer
 from recipe_scrapers import scrape_html
 from recipes import CATEGORIES, LEVELS, PART, UNITS, read, write
 
@@ -35,8 +37,7 @@ UA = {"User-Agent": "Mozilla/5.0"}
 AISLE = "aisle.conf"
 REQUIRED = ("servings", "time", "difficulty")   # formatting.md's
 FIELDS = (*REQUIRED, "time.prep", "time.cook", "description", "source", "author", "tags", "cookidoo")
-CHECK = "> Check:"   # a doubt in the draft, which the user deletes once resolved
-# Brazilian words the model slips into European Portuguese, with the Portuguese for each.
+CHECK = "> Check:"   # a doubt in the draft, which the user deletes once resolved# Brazilian words the model slips into European Portuguese, with the Portuguese for each.
 BRAZILIAN = {"assadeira": "tabuleiro", "barbante": "cordel", "gergelim": "sésamo", "saquê": "saqué", "talharim": "massa",
              "talharins": "massa", "café da manhã": "pequeno-almoço", "creme de leite": "natas", "geladeira": "frigorífico",
              "xícara": "chávena", "suco": "sumo", "abacaxi": "ananás", "enquanto isso": "entretanto",
@@ -63,6 +64,12 @@ Examples:
 - "3 c. de sopa azeite" -> azeite, 3, c. sopa, ""
 - "100g de cebola picada" -> cebola, 100, g, "picada"
 - "sal e pimenta q.b." -> two ingredients: sal, "", "", ""; pimenta, "", "", """""
+
+mcp = MCPServer("drafts")
+
+
+class Refused(Exception):
+    """A step that changed nothing, with why, for the user."""
 
 
 def numbers(text, words=True):
@@ -109,7 +116,7 @@ def from_page(url):
     try:
         s = scrape_html(html, org_url=url, supported_only=False)
     except Exception:
-        sys.exit("No recipe here: the page has no recipe data.")
+        raise Refused("No recipe here: the page has no recipe data.")
     lines = first(s.ingredients, lambda: s.schema.ingredients()) or []
     steps = first(s.instructions_list, lambda: s.schema.instructions().split("\n")) or []
     servings = first(s.yields, lambda: s.schema.yields())
@@ -192,7 +199,7 @@ def from_text(text):
                         "ingredients": {"type": "array", "items": INGREDIENT},
                         "steps": {"type": "array", "items": {"type": "string"}}}})
     if not reply.pop("recipe"):
-        sys.exit(f"No recipe here.\n\n{text}")
+        raise Refused(f"No recipe here.\n\n{text}")
     notes = []
     for field in ("servings", "time"):
         if reply[field] and reply[field] not in numbers(text):
@@ -286,7 +293,7 @@ def new(url, text, name=None, category=None):
     name = name[0].upper() + name[1:]
     draft = DRAFTS / recipe["category"] / f"{name}.cook"
     if found := named(DRAFTS, name):
-        sys.exit(f"A draft {found[0]} exists already: review it, or delete it to start over.")
+        raise Refused(f"A draft {found[0]} exists already: review it, or delete it to start over.")
     draft.parent.mkdir(parents=True, exist_ok=True)
     if recipe["image"]:
         try:
@@ -319,7 +326,7 @@ def new(url, text, name=None, category=None):
         lines += [f"- {d}" for d in doubts]
     else:
         lines.append("Nothing to check.")
-    print("\n".join(lines + ["", "Approve it to move it into the library."]))
+    return "\n".join(lines + ["", "Approve it to move it into the library."])
 
 
 def named(base, name):
@@ -403,7 +410,7 @@ def aisle():
         lines += [f"- {j}" for j in joined]
     if unplaced:
         lines.append(f"Not placed: {', '.join(unplaced)}")
-    print("\n".join(lines + ["", f"Review the file, then approve it to replace config/{AISLE}."]))
+    return "\n".join(lines + ["", f"Review the file, then approve it to replace config/{AISLE}."])
 
 
 def lint(path):
@@ -446,20 +453,20 @@ def add_checks(path, doubts):
 def promote_aisle():
     draft, conf = DRAFTS / AISLE, LIBRARY / "config" / AISLE
     if not draft.exists():
-        sys.exit(f"No draft {draft}")
+        raise Refused(f"No draft {draft}")
     with tempfile.TemporaryDirectory() as tmp:   # cook reads config/aisle.conf from the folder it runs in
         Path(tmp, "config").mkdir()
         shutil.copy(draft, Path(tmp, "config", AISLE))
         checked = subprocess.run([COOK, "doctor", "aisle"], cwd=tmp, capture_output=True, text=True)
     if checked.returncode != 0:
-        sys.exit(f"The draft has issues, fix them first:\n{checked.stdout}{checked.stderr}")
+        raise Refused(f"The draft has issues, fix them first:\n{checked.stdout}{checked.stderr}")
     backup = conf.exists()
     if backup:
         shutil.copyfile(conf, conf.with_name(f"{AISLE}.bak"))   # the share refuses chmod, which shutil.copy does
     conf.parent.mkdir(exist_ok=True)
     shutil.move(draft, conf)
     previous = f", the previous one as {AISLE}.bak" if backup else ""
-    print(f"Saved {AISLE} in {conf.parent}{previous}. {len(missing(LIBRARY))} ingredients are still missing from it.")
+    return f"Saved {AISLE} in {conf.parent}{previous}. {len(missing(LIBRARY))} ingredients are still missing from it."
 
 
 def ident(path):
@@ -504,30 +511,30 @@ def promote(name, replace=None):
     if name == AISLE:
         return promote_aisle()
     if len(found := named(DRAFTS, name)) != 1:
-        sys.exit(f"{len(found)} drafts are called {name}: name its folder too" if found else f"No draft {name} in a folder of {DRAFTS}")
+        raise Refused(f"{len(found)} drafts are called {name}: name its folder too" if found else f"No draft {name} in a folder of {DRAFTS}")
     draft = found[0]
     photo, folder = draft.with_name(f"{draft.stem}.jpg"), draft.parent.name
     if folder not in CATEGORIES:
-        sys.exit(f"{draft} is in no category: move it into one of {', '.join(f'drafts/{c}/' for c in CATEGORIES)}")
+        raise Refused(f"{draft} is in no category: move it into one of {', '.join(f'drafts/{c}/' for c in CATEGORIES)}")
     old = None
     if replace:
         if len(found := named(LIBRARY, replace)) != 1:
-            sys.exit(f"No single recipe {replace} in {LIBRARY} to replace")
+            raise Refused(f"No single recipe {replace} in {LIBRARY} to replace")
         old = found[0]
     if (taken := named(LIBRARY, draft.stem)) and taken != [old]:
-        sys.exit(f"{taken[0]} exists already: rename the draft first")
+        raise Refused(f"{taken[0]} exists already: rename the draft first")
     if checks := [line for line in draft.read_text().splitlines() if line.startswith(CHECK)]:
-        sys.exit(f"The draft has {len(checks)} open check(s): resolve each and delete its line first.\n" + "\n".join(checks))
+        raise Refused(f"The draft has {len(checks)} open check(s): resolve each and delete its line first.\n" + "\n".join(checks))
     with tempfile.TemporaryDirectory() as tmp:   # validate scans a folder; this one holds only the draft
         shutil.copy(draft, tmp)
         checked = subprocess.run([COOK, "doctor", "validate", "--strict", "-b", tmp], capture_output=True, text=True)
     if checked.returncode != 0:
-        sys.exit(f"The draft has issues, fix them first:\n{checked.stdout}{checked.stderr}")
+        raise Refused(f"The draft has issues, fix them first:\n{checked.stdout}{checked.stderr}")
     old_photo = old and old.with_name(f"{old.stem}.jpg")
     carried = old and old_photo.exists() and not photo.exists()   # the old photo moves in below
     if found := lint(draft):
         add_checks(draft, found)
-        sys.exit(f"The draft needs {len(found)} fix(es), now `{CHECK}` lines in it:\n" + "\n".join(f"- {f}" for f in found))
+        raise Refused(f"The draft needs {len(found)} fix(es), now `{CHECK}` lines in it:\n" + "\n".join(f"- {f}" for f in found))
     if old:
         shutil.move(old, DRAFTS / f"{old.stem}.cook.old")   # the user's undo
         if carried:
@@ -540,33 +547,55 @@ def promote(name, replace=None):
         shutil.move(f, LIBRARY / folder / f.name)
     where = LIBRARY / folder / draft.name
     lacking = [n for n, files in missing(LIBRARY).items() if f"{folder}/{draft.name}" in files]
-    hint = f" Not in config/{AISLE}: {', '.join(lacking)}; `drafts aisle` drafts them." if lacking else ""
+    hint = f" Not in config/{AISLE}: {', '.join(lacking)}; `draft_aisle` drafts them." if lacking else ""
     if old:
         plans = relink(old, where) if ident(old) != ident(where) else 0
         hint = f" It replaces {ident(old)}, now drafts/{old.stem}.cook.old; {plans} plan(s) relinked.{hint}"
-    print(f"Saved {' and '.join(f.name for f in saved)} in {LIBRARY / folder}.{hint}")
+    return f"Saved {' and '.join(f.name for f in saved)} in {LIBRARY / folder}.{hint}"
+
+
+async def run(step, *args):
+    """A step's reply, or why it refused, as text for the user."""
+    try:
+        return await asyncio.to_thread(step, *args)
+    except Refused as e:
+        return str(e)
+
+
+@mcp.tool(structured_output=False)   # plain text for the user; a structured copy would only double it
+async def draft_recipe_from_link(url: str) -> str:
+    """Draft a recipe from a web page or a YouTube, Instagram or TikTok link. Takes minutes. Returns the draft's
+    summary and its checks, to relay as is."""
+    return await run(new, url, None)
+
+
+@mcp.tool(structured_output=False)
+async def draft_recipe_from_text(text: str, name: str, category: Literal[tuple(CATEGORIES)]) -> str:
+    """Draft a recipe the user described, from `text` in their words. Returns the draft's summary and its checks,
+    to relay as is."""
+    return await run(new, None, text, name, category)
+
+
+@mcp.tool(structured_output=False)
+async def draft_aisle() -> str:
+    """Draft config/aisle.conf, the shopping list's sections and ingredient names, with the ingredients it lacks.
+    Takes minutes. Returns what changed, to relay as is."""
+    return await run(aisle)
+
+
+@mcp.tool(structured_output=False)
+async def promote_draft(name: str, replace: str | None = None) -> str:
+    """Move the reviewed draft `name`, or `aisle.conf`, into the library, replacing the library recipe `replace` if
+    given. Only after the user approves it in this conversation. Returns what it saved or why not, to relay as is."""
+    return await run(promote, name, replace)
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(prog="drafts", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
-    draft = sub.add_parser("new", help="draft a recipe from a page, a video, or text")
-    source = draft.add_mutually_exclusive_group(required=True)
-    source.add_argument("url", nargs="?")
-    source.add_argument("--text", action="store_true", help="read the recipe as plain text from stdin")
-    draft.add_argument("--name", help="the name the user gave")
-    draft.add_argument("--category", choices=list(CATEGORIES), help="the category the user gave")
-    sub.add_parser("aisle", help=f"draft config/{AISLE} with the ingredients it lacks")
-    approve = sub.add_parser("promote", help=f"move a reviewed draft, or {AISLE}, into the library")
-    approve.add_argument("name")
-    approve.add_argument("--replace", metavar="RECIPE", help="the library recipe the draft replaces")
-    a = p.parse_args()
-    if a.command == "promote":
-        promote(a.name, a.replace)
-    elif a.command == "aisle":
-        aisle()
-    else:
-        new(a.url, sys.stdin.read() if a.text else None, a.name, a.category)
+    sub.add_parser("serve", help="the MCP server, over stdio")
+    p.parse_args()
+    mcp.run()
 
 
 if __name__ == "__main__":

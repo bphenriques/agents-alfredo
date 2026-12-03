@@ -1,37 +1,27 @@
 # Alfredo's definition for hermes-agent. See ./README.md.
-{ pkgs, lib, hermes-agent, facts }:
+{ pkgs, lib, facts }:
 let
-  inherit (facts) vaultRoot recipesRoot recipesUrl calendarsRoot;
+  inherit (facts) vaultRoot recipesRoot;
 
   tools = import ./tools { inherit pkgs lib facts; };
   inherit (tools) meals drafts agenda;
 
-  # Copied, not linked: skill_view and `find -type f` reject a file that resolves outside the skill's folder.
-  withDrafts = name: pkgs.runCommand name { } ''
-    install -Dm444 ${./skills/${name}/SKILL.md} $out/SKILL.md
-    install -Dm555 ${lib.getExe drafts} $out/scripts/drafts
-  '';
-
-  # A link to a path that does not exist builds fine, so a hermes-agent release that moves a skill would drop it.
-  upstream = path: let skill = "${hermes-agent}/skills/${path}"; in
-    lib.throwIfNot (builtins.pathExists skill) "hermes-agent has no skill ${path}" skill;
-
   # The only skills offered besides the essential `hermes-agent`.
   skills = pkgs.linkFarm "alfredo-skills" {
-    youtube-content = upstream "media/youtube-content";
-    pdf = upstream "productivity/pdf";
     meal-planning = ./skills/meal-planning;
-    recipe-new = withDrafts "recipe-new";
-    recipe-import = withDrafts "recipe-import";
-    recipe-aisle = withDrafts "recipe-aisle";
+    recipe-new = ./skills/recipe-new;
+    recipe-import = ./skills/recipe-import;
+    recipe-aisle = ./skills/recipe-aisle;
     agenda = ./skills/agenda;
   };
 
   mcpServers = {
     meals = { command = lib.getExe meals; args = [ "serve" ]; };
     agenda = { command = lib.getExe agenda; args = [ "serve" ]; };
+    # The model and the downloads get 600s each, above hermes' default 300s per call.
+    drafts = { command = lib.getExe drafts; args = [ "serve" ]; timeout = 660; };
 
-    # Read-only: recipes reach the library through `drafts promote` and the cookidoo sync. Search is meals'
+    # Read-only: recipes reach the library through `promote_draft` and the cookidoo sync. Search is meals'
     # find_recipes, which knows aisle.conf's food names (cook's needs every word exactly, accents included).
     cook = {
       command = lib.getExe (pkgs.callPackage ./packages/cook-mcp.nix { });
@@ -56,16 +46,10 @@ in
   inherit (tools) cookidoo meals drafts agenda;
 
   soul = builtins.readFile ./persona/SOUL.md;
-  workspace = builtins.replaceStrings [ "@vaultRoot@" "@recipesRoot@" "@recipesUrl@" ] [ vaultRoot recipesRoot recipesUrl ] (builtins.readFile ./persona/workspace.md);
+  workspace = builtins.replaceStrings [ "@vaultRoot@" ] [ vaultRoot ] (builtins.readFile ./persona/workspace.md);
 
-  # nodejs for mcpvault's `#!/usr/bin/env node`, cook-cli for the recipes AGENTS.md, the rest for the pdf and
-  # youtube-content skills. Recipes, videos and photos go through drafts.
-  packages = [
-    pkgs.nodejs pkgs.cook-cli pkgs.poppler-utils
-    (pkgs.python3.withPackages (ps: with ps; [
-      youtube-transcript-api pypdf pdfplumber reportlab pymupdf pymupdf4llm pypdfium2 pillow
-    ]))
-  ];
+  # For mcpvault's `#!/usr/bin/env node`.
+  packages = [ pkgs.nodejs ];
 
   inherit mcpServers;
 
@@ -78,7 +62,7 @@ in
     agent = {
       max_turns = 25;
       budget_warning_ratio = 0.8;
-      # "auto" briefs `acp`, `cli` and `tui` as a coding agent in a project (the workspace's AGENTS.md), so it reaches for the terminal.
+      # "auto" briefs `acp`, `cli` and `tui` as a coding agent in a project (the workspace's AGENTS.md).
       coding_context = "off";
       # Appended to its prompt over ACP, whose one client is the desktop menu (quick-key's Ask).
       platform_hints.acp = "You answer in the user's desktop menu, in a small box: keep answers short.";
@@ -89,9 +73,10 @@ in
 
     # `search` is web_search alone; pages go through the `fetch` MCP.
     # No `todo`: a model takes its list for the user's tasks, which are the agenda's.
-    # The terminal (`cli`) and a desktop client over ACP (`acp`) get the same tools, so a conversation moved keeps them;
-    # unset, `acp` falls back to hermes' coding set (files, code execution, `todo`). The recipe skills need `terminal`.
-    platform_toolsets = lib.genAttrs [ "api_server" "cli" "acp" ] (_: [ "memory" "session_search" "vision" "cronjob" "terminal" "skills" "search" ]);
+    # No `terminal` or `cronjob`: what the model reads can steer it, so it gets only these and the MCP servers.
+    # Every platform gets the same set, so a conversation moved keeps it. Unset, `acp` falls back to hermes' coding set
+    # and `cron` (jobs the owner schedules) to its full core set.
+    platform_toolsets = lib.genAttrs [ "api_server" "cli" "acp" "cron" ] (_: [ "memory" "session_search" "vision" "skills" "search" ]);
 
     skills = {
       # Read-only, so agent-created skills land in HERMES_HOME/skills.
@@ -99,16 +84,5 @@ in
       # The local model misjudges what it learned, so its skill writes wait for `/skills approve`.
       write_approval = true;
     };
-
-    # Holds even with approvals off, under the default `smart` mode.
-    approvals.deny = [
-      "git push --force*"
-      "git push *--force*"
-      "git push *--delete*"
-      "*curl*|*sh*"
-      "rm -rf ${vaultRoot}*"
-      "rm -rf ${recipesRoot}*"
-      "rm -rf ${calendarsRoot}*"
-    ];
   };
 }

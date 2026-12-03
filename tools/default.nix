@@ -25,7 +25,7 @@ let
     library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit planFile cook modelUrl rerankModel;
   };
   # Drafts sit beside the library, so the site, plans and shopping lists never see them.
-  drafts = program "drafts" [ pkgs.python3Packages.recipe-scrapers ] {
+  drafts = program "drafts" (with pkgs.python3Packages; [ mcp recipe-scrapers ]) {
     library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; inherit planFile modelUrl model speechUrl cook;
     ytDlp = lib.getExe pkgs.yt-dlp; curl = lib.getExe pkgs.curl; magick = lib.getExe' pkgs.imagemagick "magick";
   };

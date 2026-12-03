@@ -1,3 +1,4 @@
+import asyncio
 import email.message
 import io
 import json
@@ -134,7 +135,7 @@ def test_new_keeps_an_existing_draft(tmp_path, monkeypatch):
     monkeypatch.setattr(d, "from_page", lambda url: recipe(("sal", "", "", "", "sal"), name="Bom"))
     (tmp_path / "Sopas").mkdir()
     (tmp_path / "Sopas" / "bom.cook").write_text("edited")   # in any folder, in any case
-    with pytest.raises(SystemExit):
+    with pytest.raises(d.Refused):
         d.new("https://example.test/r", None)
     assert (tmp_path / "Sopas" / "bom.cook").read_text() == "edited" and not (tmp_path / "Pratos").exists()
 
@@ -145,7 +146,7 @@ def test_promote_refuses_a_draft_that_does_not_validate(tmp_path, monkeypatch):
     (d.DRAFTS / "Pratos").mkdir(parents=True)
     d.LIBRARY.mkdir()
     (d.DRAFTS / "Pratos" / "Mau.cook").write_text("---\nservings: [\n---\n\nMix.\n")
-    with pytest.raises(SystemExit):
+    with pytest.raises(d.Refused):
         d.promote("Mau")
     assert not any(d.LIBRARY.iterdir())
 
@@ -156,7 +157,7 @@ def test_promote_waits_for_every_check_to_be_deleted(tmp_path, monkeypatch):
     (d.DRAFTS / "Pratos").mkdir(parents=True)
     d.LIBRARY.mkdir()
     (d.DRAFTS / "Pratos" / "Bom.cook").write_text(d.cooklang(recipe(("sal", "", "", "", "sal")), ["no photo in the source"]))
-    with pytest.raises(SystemExit, match="1 open check"):
+    with pytest.raises(d.Refused, match="1 open check"):
         d.promote("Bom")
     assert not any(d.LIBRARY.iterdir())
 
@@ -167,7 +168,7 @@ def test_promote_writes_what_formatting_asks_into_the_draft(tmp_path, monkeypatc
     (d.DRAFTS / "Pratos" / "Bom.cook").write_text("---\nservings: 2\ndifficulty: easy\n---\n\n"
                                                   "@manteiga{20%gramas}, @manteiga{5%g}, @ovo{2%unidades}.\n\nMix.\n")
     (d.DRAFTS / "Pratos" / "Bom.jpg").write_bytes(b"jpg")
-    with pytest.raises(SystemExit, match="4 fix"):
+    with pytest.raises(d.Refused, match="4 fix"):
         d.promote("Bom")
     text = (d.DRAFTS / "Pratos" / "Bom.cook").read_text()
     assert text.startswith("---\nservings: 2\n") and "---\n\n> Check: no time\n" in text
@@ -191,11 +192,11 @@ def test_promote_refuses_a_draft_outside_a_category_or_a_name_taken_in_another(t
     library(tmp_path, monkeypatch, "", **{"Sopas/Bom": "---\nservings: 2\ntime: 5\ndifficulty: easy\n---\n\n@sal{}."})
     (d.DRAFTS / "Outros").mkdir(parents=True)
     (d.DRAFTS / "Outros" / "Mau.cook").write_text(d.cooklang(recipe(("sal", "", "", "", "sal"), image=None)))
-    with pytest.raises(SystemExit, match="in no category"):
+    with pytest.raises(d.Refused, match="in no category"):
         d.promote("Mau")
     (d.DRAFTS / "Pratos").mkdir()
     (d.DRAFTS / "Pratos" / "Bom.cook").write_text(d.cooklang(recipe(("sal", "", "", "", "sal"), image=None)))
-    with pytest.raises(SystemExit, match="exists already"):
+    with pytest.raises(d.Refused, match="exists already"):
         d.promote("Bom")
 
 
@@ -280,3 +281,8 @@ def test_what_cooklang_reads_differently_is_a_check(tmp_path):
         "the first paragraph is not the ingredient list: a description goes in the `description:` field",
         "Batata: {1 kg} is text to cook and does not scale: one number, then % and the unit", "Batata: lowercase, as the shop sells it",
         "alho: write 'dente' as 'dentes'", "folhas de louro: name the product, 'louro', and put 'folhas' in the unit"]
+
+
+def test_a_refusal_reaches_the_user_as_the_tools_reply(tmp_path, monkeypatch):
+    monkeypatch.setattr(d, "DRAFTS", tmp_path)
+    assert asyncio.run(d.promote_draft("Nada")) == f"No draft Nada in a folder of {tmp_path}"

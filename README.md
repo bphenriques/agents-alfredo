@@ -13,7 +13,6 @@ Small local models are unreliable at composing structured output, so the code co
 | [recipe-new](./skills/recipe-new/SKILL.md) | Drafts a recipe the user describes |
 | [recipe-aisle](./skills/recipe-aisle/SKILL.md) | Completes the shopping list's sections and ingredient names |
 | [agenda](./skills/agenda/SKILL.md) | Lists, adds, changes and removes calendar events and tasks |
-| youtube-content, pdf | Upstream hermes-agent skills |
 
 Without a skill, it reads and files notes in an Obsidian vault, searches the web and fetches pages.
 
@@ -43,7 +42,7 @@ alfredo = inputs.agents-alfredo.lib.alfredo {
 
 Wire the result into `services.hermes-agent`: `soul` as `SOUL.md`, `workspace` as the workspace `AGENTS.md`, plus `packages`, `mcpServers` and `settings`. Append anything personal to `soul` on the host.
 
-The tool policy steers the model but is not a boundary: `terminal` runs anything the `hermes` user can. Run it in a VM.
+It has no shell: the model reaches only its MCP servers and hermes' memory, search, vision and skills. What it reads can still steer those, so run it in a VM.
 
 The programs in [tools](./tools) are tested on build, so a failing test blocks the deploy. `nix flake check` runs them alone.
 

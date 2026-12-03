@@ -3,11 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    hermes-agent.url = "github:NousResearch/hermes-agent/v0.22.0";
-    hermes-agent.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, hermes-agent, ... }:
+  outputs = { self, nixpkgs, ... }:
     let
       system = "x86_64-linux";   # cook-mcp ships no other build
       pkgs = nixpkgs.legacyPackages.${system};
@@ -20,7 +18,7 @@
     in
     {
       # The host passes its facts (paths, endpoints, model) and runs the result under hermes-agent's NixOS module.
-      lib.alfredo = { pkgs, facts }: import ./. { inherit pkgs facts hermes-agent; inherit (pkgs) lib; };
+      lib.alfredo = { pkgs, facts }: import ./. { inherit pkgs facts; inherit (pkgs) lib; };
 
       packages.${system}.cook-mcp = pkgs.callPackage ./packages/cook-mcp.nix { };
 
