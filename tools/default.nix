@@ -1,10 +1,10 @@
 # Alfredo's programs, tested on build. Each sits in its own folder, and recipes, language and server are the modules they share.
-{ pkgs, lib, facts }:
+{ pkgs, lib, facts, fin }:
 let
-  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars;
+  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars budgetRoot;
 
   fill = import ./fill.nix { inherit lib; };
-  tests = import ./tests.nix { inherit pkgs lib; };
+  tests = import ./tests.nix { inherit pkgs lib fin; };
 
   shared = name: values: pkgs.python3Packages.toPythonModule
     (pkgs.writeTextDir "${pkgs.python3.sitePackages}/${name}.py" (fill name values));
@@ -33,7 +33,9 @@ let
   agenda = program "agenda" (mcp ++ (with pkgs.python3Packages; [ icalendar recurring-ical-events tzdata ])) {
     inherit calendarsRoot defaultCalendar syncCalendars;
   };
+  # fin parses, sums and edits the tables; the tool only resolves rows and words the replies.
+  budget = program "budget" mcp { fin = lib.getExe fin; inherit budgetRoot; };
 in
 {
-  inherit cookidoo meals drafts agenda;
+  inherit cookidoo meals drafts agenda budget;
 }

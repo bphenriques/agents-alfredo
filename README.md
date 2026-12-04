@@ -13,6 +13,7 @@ Small local models are unreliable at composing structured output, so the code co
 | [recipe-new](./skills/recipe-new/SKILL.md) | Drafts a recipe the user describes |
 | [recipe-aisle](./skills/recipe-aisle/SKILL.md) | Completes the shopping list's sections and ingredient names |
 | [agenda](./skills/agenda/SKILL.md) | Lists, adds, changes and removes calendar events and tasks |
+| [budget](./skills/budget/SKILL.md) | Answers budget questions and changes rows, through [fin](https://github.com/bphenriques/obsidian-fin-budgeting) |
 
 Without a skill, it reads and files notes in an Obsidian vault, searches the web and fetches pages.
 
@@ -36,6 +37,7 @@ alfredo = inputs.agents-alfredo.lib.alfredo {
     calendarsRoot = "/var/lib/calendars";   # a vdir the host keeps in sync, e.g. with vdirsyncer
     defaultCalendar = "<folder>";           # the calendar new events and tasks go to
     syncCalendars = "<program>";            # syncs that vdir now, run with no arguments after each change
+    budgetRoot = "/var/lib/vault/finance";   # the vault folder with the budget notes
   };
 };
 ```

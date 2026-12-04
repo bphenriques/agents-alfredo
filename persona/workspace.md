@@ -26,3 +26,8 @@
 ## Agenda
 
 - Events and tasks are the `agenda` tools: load the `agenda` skill first. Never read or write the calendar files yourself.
+
+## Budget
+
+- The budget is the `budget` tools: load the `budget` skill first. Never sum amounts yourself or edit the budget notes
+  with the `vault` tool.

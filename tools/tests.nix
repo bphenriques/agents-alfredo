@@ -1,13 +1,14 @@
 # The tools' tests, against ./fixtures.
-{ pkgs, lib }:
+{ pkgs, lib, fin }:
 let
   fill = import ./fill.nix { inherit lib; };
   fixture = { tokenFile = "token.json"; planFile = "plan.json"; library = "${./fixtures}"; site = "https://recipes.test";
               collection = "test"; cookidoo = "cookidoo"; meals = "meals"; drafts = "drafts"; modelUrl = "http://model.test";
               model = "test"; rerankModel = "rerank"; speechUrl = "http://speech.test"; ytDlp = "yt-dlp"; curl = "curl"; magick = "magick";
-              cook = lib.getExe pkgs.cook-cli; calendarsRoot = "calendars"; defaultCalendar = "personal"; syncCalendars = "true"; };
+              cook = lib.getExe pkgs.cook-cli; calendarsRoot = "calendars"; defaultCalendar = "personal"; syncCalendars = "true";
+              fin = lib.getExe fin; budgetRoot = "budget"; };
   modules = [ "recipes" "language" "server" ];
-  programs = [ "cookidoo" "meals" "drafts" "agenda" ];
+  programs = [ "cookidoo" "meals" "drafts" "agenda" "budget" ];
   copy = name: "cp ${pkgs.writeText "${name}.py" (fill name fixture)} ${name}.py";
 in
 pkgs.runCommand "alfredo-tools-tests" {
