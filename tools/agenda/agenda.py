@@ -13,8 +13,8 @@ import icalendar
 import language
 import recurring_ical_events
 from language import label, matches
-from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from server import Refused, server
 
 ROOT = Path("@calendarsRoot@")
 DEFAULT = "@defaultCalendar@"   # the folder new events and tasks go to
@@ -23,7 +23,7 @@ ZONE = ZoneInfo(os.environ.get("TZ") or os.path.realpath("/etc/localtime").split
 EVENT_LENGTH = timedelta(hours=1)   # an event given a time but no duration
 CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
 
-mcp = MCPServer("agenda")
+mcp, tool = server("agenda")
 asked = {}   # each change awaiting confirmation, and when it was asked
 parsed = {}   # each file's contents, with the modification time and size they were read at
 
@@ -44,10 +44,10 @@ def understood(read, *args):
 
 
 def resolve(day, future=False):
-    """The date `day` names; with `future`, for a change, which a past date cannot be."""
+    """The date `day` names. With `future`, for a change, which a past date cannot be."""
     found = understood(language.day, day, today(), future)
     if future and found < today():
-        raise ToolError(f"{label(found)} já passou.")
+        raise Refused(f"{label(found)} já passou.")
     return found
 
 
@@ -96,7 +96,7 @@ def single(cal):
     """The file's one component, or an error for a repeating one, which the user changes in their calendar app."""
     parts = [c for c in cal.walk() if c.name in ("VEVENT", "VTODO")]
     if len(parts) != 1 or any(k in parts[0] for k in ("RRULE", "RDATE", "RECURRENCE-ID")):
-        raise ToolError("Recorrente: altera na app do calendário.")
+        raise Refused("Recorrente: altera na app do calendário.")
     return parts[0]
 
 
@@ -113,7 +113,7 @@ def suffix(name):
 
 
 def save(path, cal):
-    """Replaced whole, so the sync never reads half a file; vdirsyncer ignores the .tmp."""
+    """Replaced whole, so the sync never reads half a file. vdirsyncer ignores the .tmp."""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(cal.to_ical())
     tmp.replace(path)
@@ -159,18 +159,20 @@ def replace(component, key, value):
 
 def confirm(change, confirmed):
     """Whether to apply `change`: only once the user was asked exactly this, a moment ago."""
-    now = datetime.now()
-    if confirmed and now - asked.get(change, datetime.min) <= CONFIRM_FOR:
+    at = datetime.now()
+    if confirmed and at - asked.get(change, datetime.min) <= CONFIRM_FOR:
         del asked[change]
         return True
-    asked[change] = now
+    asked[change] = at
     return False
 
 
 # Events
 
 
-def occurrences(start, end):
+def occurrences(first, last):
+    """The events from the start of local day `first` to that of `last`, whatever zone they were stored in."""
+    start, end = (datetime.combine(d, datetime.min.time(), ZONE) for d in (first, last))
     for file, name, cal in items():
         for event in recurring_ical_events.of(cal).between(start, end):
             yield file, name, cal, event
@@ -198,8 +200,8 @@ def event_line(event, name):
     return f"- {hours}{event.get('SUMMARY', '')}{f' ({', '.join(notes)})' if notes else ''}{suffix(name)}"
 
 
-@mcp.tool(structured_output=False)   # plain text for the user; a structured copy would only double it
-async def list_events(day: str | None = None, days: int | None = None) -> str:
+@tool
+def list_events(day: str | None = None, days: int | None = None) -> str:
     """The events and the open tasks due in every calendar, today by default. `day` is 2026-11-19 or the user's own
     words: a day ("hoje", "quinta", "29/11") or a week ("esta semana", "próxima semana", "fim de semana"). `days` only
     to cover more days from a single day."""
@@ -207,7 +209,7 @@ async def list_events(day: str | None = None, days: int | None = None) -> str:
     last = first + timedelta(days) if days else last
     by_day = {}
     for _, name, _, event in occurrences(first, last):
-        start = event.start.date() if isinstance(event.start, datetime) else event.start
+        start = local(event.start).date() if isinstance(event.start, datetime) else event.start
         by_day.setdefault(max(start, first), []).append((local(event.start).isoformat(), event_line(event, name)))
     for _, name, task in tasks():
         due = task_due(task)
@@ -221,10 +223,10 @@ async def list_events(day: str | None = None, days: int | None = None) -> str:
                        for d in sorted(by_day))
 
 
-@mcp.tool(structured_output=False)
-async def add_event(title: str, day: str, time: str | None = None, duration: str | None = None,
-                    calendar: str | None = None) -> str:
-    """Add an event. `day` is 2026-11-19 or the user's words ("quinta"), `time` 15:30 or theirs ("15h"); no time
+@tool
+def add_event(title: str, day: str, time: str | None = None, duration: str | None = None,
+              calendar: str | None = None) -> str:
+    """Add an event. `day` is 2026-11-19 or the user's words ("quinta"), `time` 15:30 or theirs ("15h"). No time
     makes it a whole day. `duration` ("1h30") defaults to an hour. `calendar` only when the user names one."""
     path, name = pick_calendar(calendar)
     d = resolve(day, future=True)
@@ -244,9 +246,9 @@ async def add_event(title: str, day: str, time: str | None = None, duration: str
     return f"Adicionado: {title}, {when(event.start, event.end)}{suffix(name)}."
 
 
-@mcp.tool(structured_output=False)
-async def edit_event(title: str, day: str, new_title: str | None = None, new_day: str | None = None,
-                     new_time: str | None = None, new_duration: str | None = None, confirmed: bool = False) -> str:
+@tool
+def edit_event(title: str, day: str, new_title: str | None = None, new_day: str | None = None,
+               new_time: str | None = None, new_duration: str | None = None, confirmed: bool = False) -> str:
     """Change the event called `title` on `day`. Returns a question: relay it, and only after the user says yes call
     again with the same arguments and `confirmed` true."""
     file, name, cal, _ = find_event(title, resolve(day))
@@ -254,7 +256,7 @@ async def edit_event(title: str, day: str, new_title: str | None = None, new_day
     if not (new_title or new_day or new_time or new_duration):
         raise ToolError("Nothing to change: pass new_title, new_day, new_time or new_duration.")
     start, end = event.start, event.end
-    target = resolve(new_day, future=True) if new_day else (start.date() if isinstance(start, datetime) else start)
+    target = resolve(new_day, future=True) if new_day else (local(start).date() if isinstance(start, datetime) else start)
     if new_time:
         new_start = datetime.combine(target, clock(new_time), ZONE)
         new_end = new_start + (length(new_duration) if new_duration else
@@ -282,8 +284,8 @@ async def edit_event(title: str, day: str, new_title: str | None = None, new_day
     return f"Alterado: {after}{suffix(name)}."
 
 
-@mcp.tool(structured_output=False)
-async def remove_event(title: str, day: str, confirmed: bool = False) -> str:
+@tool
+def remove_event(title: str, day: str, confirmed: bool = False) -> str:
     """Remove the event called `title` on `day`. Returns a question: relay it, and only after the user says yes call
     again with the same arguments and `confirmed` true."""
     file, name, cal, _ = find_event(title, resolve(day))
@@ -343,12 +345,12 @@ def due_from(day, time, current=None):
     d = resolve(day, future=True) if day else current.date() if isinstance(current, datetime) else current or today()
     due = datetime.combine(d, clock(time), ZONE)
     if due < now():
-        raise ToolError(f"{label(d)} {due:%H:%M} já passou.")
+        raise Refused(f"{label(d)} {due:%H:%M} já passou.")
     return due
 
 
 def set_due(task, due):
-    """DUE, and at a time an RFC 5545 alarm then, absolute as every client reads it; any earlier alarm goes."""
+    """DUE, and at a time an RFC 5545 alarm then, absolute as every client reads it. Any earlier alarm goes."""
     replace(task, "DUE", due)
     task.subcomponents = [c for c in task.subcomponents if c.name != "VALARM"]
     if isinstance(due, datetime):
@@ -361,20 +363,21 @@ def set_due(task, due):
 
 def find_task(title, is_open=None):
     """The task called `title`: open or done when `is_open` says, either otherwise."""
-    found = [(file, name) for file, name, task in tasks()
+    found = [(file, name, task) for file, name, task in tasks()
              if (is_open is None or task_open(task) == is_open) and matches(title, str(task.get("SUMMARY", "")))]
     if not found:
         raise ToolError(f"No {'open ' if is_open else 'done ' if is_open is False else ''}task matching {title!r}. "
                         f"Open tasks: {', '.join(str(t['SUMMARY']) for _, _, t in tasks() if task_open(t)) or 'none'}.")
     if len(found) > 1:
-        raise ToolError(f"{len(found)} tasks match {title!r}. Ask the user which.")
-    file, name = found[0]
+        raise ToolError(f"{len(found)} tasks match {title!r}: "
+                        f"{', '.join(str(task['SUMMARY']) for _, _, task in found)}. Ask the user which.")
+    file, name, _ = found[0]
     cal = read(file)
     return file, name, cal, single(cal)
 
 
-@mcp.tool(structured_output=False)
-async def list_tasks() -> str:
+@tool
+def list_tasks() -> str:
     """The open tasks, soonest due first."""
     open_tasks = [(task_due(t) or date.max, task_line(t, name)) for _, name, t in tasks() if task_open(t)]
     if not open_tasks:
@@ -382,8 +385,8 @@ async def list_tasks() -> str:
     return "\n".join(line for _, line in sorted(open_tasks))
 
 
-@mcp.tool(structured_output=False)
-async def add_task(title: str, due: str | None = None, time: str | None = None) -> str:
+@tool
+def add_task(title: str, due: str | None = None, time: str | None = None) -> str:
     """Add a task. `due`, only when the user gives one, is 2026-11-20 or their words ("sexta", "29/11"). `time`, 18:00
     or theirs ("18h"), makes it a reminder then, today when no `due`."""
     path, name = pick_calendar(None)
@@ -397,10 +400,10 @@ async def add_task(title: str, due: str | None = None, time: str | None = None) 
     return f"Tarefa adicionada: {task_line(task, name)[2:]}."
 
 
-@mcp.tool(structured_output=False)
-async def edit_task(title: str, new_title: str | None = None, new_due: str | None = None,
-                    new_time: str | None = None, confirmed: bool = False) -> str:
-    """Change the open task called `title`; `new_time` sets its reminder. Returns a question: relay it, and only after
+@tool
+def edit_task(title: str, new_title: str | None = None, new_due: str | None = None,
+              new_time: str | None = None, confirmed: bool = False) -> str:
+    """Change the open task called `title`, and `new_time` sets its reminder. Returns a question: relay it, and only after
     the user says yes call again with the same arguments and `confirmed` true."""
     if not (new_title or new_due or new_time):
         raise ToolError("Nothing to change: pass new_title, new_due or new_time.")
@@ -422,8 +425,8 @@ async def edit_task(title: str, new_title: str | None = None, new_due: str | Non
     return f"Tarefa alterada: {after}."
 
 
-@mcp.tool(structured_output=False)
-async def complete_task(title: str) -> str:
+@tool
+def complete_task(title: str) -> str:
     """Mark the open task called `title` as done."""
     file, name, cal, task = find_task(title, is_open=True)
     replace(task, "STATUS", "COMPLETED")
@@ -434,8 +437,8 @@ async def complete_task(title: str) -> str:
     return f"Feito: {task['SUMMARY']}."
 
 
-@mcp.tool(structured_output=False)
-async def reopen_task(title: str) -> str:
+@tool
+def reopen_task(title: str) -> str:
     """Mark the done task called `title` as not done again."""
     file, name, cal, task = find_task(title, is_open=False)
     replace(task, "STATUS", "NEEDS-ACTION")
@@ -446,8 +449,8 @@ async def reopen_task(title: str) -> str:
     return f"Reaberta: {task_line(task, name)[2:]}."
 
 
-@mcp.tool(structured_output=False)
-async def remove_task(title: str, confirmed: bool = False) -> str:
+@tool
+def remove_task(title: str, confirmed: bool = False) -> str:
     """Remove the task called `title`, open or done. Returns a question: relay it, and only after the user says yes
     call again with the same arguments and `confirmed` true."""
     file, name, cal, task = find_task(title)

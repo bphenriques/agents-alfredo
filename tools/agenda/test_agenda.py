@@ -72,7 +72,7 @@ def only(folder, uid=None):
 
 def test_changes_refuse_the_past_and_words_that_are_no_day(vdir):
     assert a.resolve("10/11") == date(2026, 11, 10)   # reading the past is fine
-    with pytest.raises(a.ToolError, match="já passou"):
+    with pytest.raises(a.Refused, match="já passou"):
         a.resolve("ontem", future=True)
     with pytest.raises(a.ToolError, match="is not a day"):
         run(a.add_event("X", "breve"))
@@ -106,8 +106,7 @@ def test_add_event_by_calendar_name_whole_day(vdir):
 def test_add_event_refusals(vdir):
     with pytest.raises(a.ToolError, match="calendars match"):
         run(a.add_event("X", "quinta", calendar="trabalho"))
-    with pytest.raises(a.ToolError, match="já passou"):
-        run(a.add_event("X", "ontem"))
+    assert run(a.add_event("X", "ontem")) == "seg 16/11 já passou."
     with pytest.raises(a.ToolError, match="needs a time"):
         run(a.add_event("X", "quinta", duration="1h"))
 
@@ -135,8 +134,7 @@ def test_remove_event(vdir):
 
 
 def test_repeating_events_and_misses_are_refused(vdir):
-    with pytest.raises(a.ToolError, match="Recorrente"):
-        run(a.remove_event("ginasio", "quinta"))
+    assert run(a.remove_event("ginasio", "quinta")) == "Recorrente: altera na app do calendário."
     with pytest.raises(a.ToolError, match="That day has: Dentista, Ginásio, Jantar com amigos"):
         run(a.edit_event("reunião", "quinta", new_time="10h"))
 
@@ -168,8 +166,7 @@ def test_a_reminder_is_a_task_due_then_with_an_alarm(vdir):
     [alarm] = task.walk("VALARM")
     assert alarm["ACTION"] == "DISPLAY"
     assert b"TRIGGER;VALUE=DATE-TIME:20261117T180000Z" in task.to_ical()
-    with pytest.raises(a.ToolError, match="já passou"):
-        run(a.add_task("Tarde demais", time="9h"))
+    assert run(a.add_task("Tarde demais", time="9h")) == "ter 17/11 09:00 já passou."
 
 
 def test_a_reminder_moves_with_its_task(vdir):
@@ -218,3 +215,16 @@ def test_files_are_parsed_again_only_when_they_change(vdir, monkeypatch):
     (vdir / "personal" / "pao.ics").write_text(ics(todo("pao", "Comprar pão e leite")))
     run(a.list_tasks())
     assert len(calls) == 1
+
+
+def test_an_event_stored_in_utc_is_on_its_local_day(vdir):
+    (vdir / "shared" / "late.ics").write_text(ics(event("late", "Concerto", "DTSTART:20260710T233000Z", "DTEND:20260711T010000Z")))
+    assert run(a.list_events("10/07")) == "Nada para sex 10/07."
+    assert "Concerto" in run(a.list_events("11/07"))
+    assert run(a.remove_event("concerto", "11/07")).startswith("Removo Concerto")
+
+
+def test_ambiguous_tasks_are_named(vdir):
+    run(a.add_task("Pagar a água", "29/11"))
+    with pytest.raises(a.ToolError, match="2 tasks match 'pagar': Pagar a luz, Pagar a água|Pagar a água, Pagar a luz"):
+        run(a.complete_task("pagar"))

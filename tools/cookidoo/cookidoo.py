@@ -1,5 +1,5 @@
 """The only program that talks to Cookidoo: sign-in, copying the collection into the recipe library, reading and
-changing My week, and sending groceries. Commands print JSON for `meals`; Cookidoo is written only by `plan` and `send`."""
+changing My week, and sending groceries. Commands print JSON for `meals`, and Cookidoo is written only by `plan` and `send`."""
 import argparse
 import asyncio
 import contextlib
@@ -24,7 +24,7 @@ TOKEN = Path("@tokenFile@")
 LIBRARY = Path("@library@")
 COLLECTION = "@collection@"
 COUNTRY, LANGUAGE = "pt", "pt-PT"
-LOCALIZATION = None  # set in main(); it reads a bundled file, but through an async API
+LOCALIZATION = None  # set in main(): it reads a bundled file, but through an async API
 
 # Each library folder (formatting.md), most specific first, with the Cookidoo categories whose new copies go to it.
 FOLDERS = {
@@ -40,7 +40,7 @@ FOLDERS = {
 }
 LEVELS = {"easy": "easy", "medium": "medium", "advanced": "hard"}   # Cookidoo's difficulty, as formatting.md names it
 MAX_SERVINGS = 100   # above it, Cookidoo's yield is a weight (750 g of sauce), not people
-SYNC_TAG = "cookidoo"   # marks a copy of a Cookidoo recipe; its `cookidoo:` field is its identity
+SYNC_TAG = "cookidoo"   # marks a copy of a Cookidoo recipe, whose `cookidoo:` field is its identity
 PROSE = str.maketrans({"@": "a", "#": "nº", "~": "-", "{": "(", "}": ")"})
 # Thermomix symbols, private-use characters no font outside Cookidoo draws. Any other is a mode's icon after its name.
 SYMBOLS = {"\ue003": "sentido inverso", "\ue002": "colher"}
@@ -161,12 +161,12 @@ def clean(text):
 
 def parts(i):
     """An ingredient in the library's terms (formatting.md), as (name, quantity, unit, note): quantities such as 100 g,
-    3 or "1.5 c. chá de" split into quantity and unit; anything else (q.b., a range) stays as a note."""
+    3 or "1.5 c. chá de" split into quantity and unit. Anything else (q.b., a range) stays as a note."""
     name, amount = clean(i["name"]).replace("%", ""), clean(i["amount"]).replace("%", "")
     name = name[:1].lower() + name[1:]
     m = re.fullmatch(r"(\d+(?:[.,]\d+)?)(?:\s*([^\W\d].*?))?(?:\s+de)?", amount)
     quantity, unit, note = (m.group(1).replace(",", "."), m.group(2) or "", "") if m else ("", "", amount)
-    if part := PART.fullmatch(name):   # "dentes de alho" 2: alho, 2 dentes; by weight, just alho
+    if part := PART.fullmatch(name):   # "dentes de alho" 2: alho, 2 dentes. By weight, just alho
         name, unit = part.group(2), unit or (part.group(1) if quantity else "")
     return name, quantity, UNITS.get(unit.lower(), unit), note
 
@@ -225,7 +225,7 @@ def synced_copies():
 
 def apply(recipes, images):
     """Copy Cookidoo recipes into the library and report each one. A copy is found by its `cookidoo:` id wherever it
-    is, keeps its folder and tags, and follows Cookidoo for everything else; a new one goes to its category's folder,
+    is, keeps its folder and tags, and follows Cookidoo for everything else. A new one goes to its category's folder,
     and a recipe of the user's with the same name is never touched. Copies left out of the collection stay."""
     synced, report = synced_copies(), []
     names = {f.stem.casefold() for f in LIBRARY.rglob("*.cook")}   # the share ignores case
@@ -285,7 +285,7 @@ def photo(content_type, data):
 
 def restock(order, have):
     """What a send changes, given the list's free-text items `have`: (recipes to remove, items to remove, recipes to
-    add, texts to add, ticked items to keep). Only what the earlier send added is replaced; a ticked item stays."""
+    add, texts to add, ticked items to keep). Only what the earlier send added is replaced, and a ticked item stays."""
     old = order.get("sent") or {"recipes": [], "items": []}
     ticked = [i for i in old["items"] if i in have and have[i][1]]
     return ([r for r in old["recipes"] if r not in order["recipes"]],
@@ -367,7 +367,7 @@ def main():
         match args.command:
             case "login":
                 asyncio.run(sign_in(input("Cookidoo email: "), getpass.getpass("Cookidoo password: ")))
-                print(f"Signed in; token at {TOKEN}")
+                print(f"Signed in, token at {TOKEN}")
             case "sync":
                 print(json.dumps(asyncio.run(sync()), ensure_ascii=False))
             case "week":

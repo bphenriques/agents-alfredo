@@ -7,7 +7,7 @@ COOK = "@cook@"
 
 CATEGORIES = ("Pratos", "Sopas", "Sobremesas", "Pequeno-almoço", "Molhos", "Acompanhamentos", "Bases", "Bebidas", "Bebé")   # the library's folders
 LEVELS = ("easy", "medium", "hard")
-# One Portuguese spelling per unit, so the shopping list sums them; a plain count has none.
+# One Portuguese spelling per unit, so the shopping list sums them. A plain count has none.
 UNITS = {"gram": "g", "grams": "g", "gramas": "g", "dente": "dentes", "clove": "dentes", "cloves": "dentes",
          "folha": "folhas", "leaf": "folhas", "leaves": "folhas", "fatia": "fatias", "tira": "tiras", "talo": "talos",
          "pé": "pés", "ramo": "ramos", "lata": "latas", "gota": "gotas", "cubo": "cubos", "tbsp": "c. sopa", "tablespoon": "c. sopa",

@@ -299,7 +299,7 @@ def test_what_a_commit_put_in_my_week_is_not_a_fixed_day(library, fake_cookidoo)
 def test_cookidoo_down_still_plans_with_a_note(library, fake_cookidoo):
     (fake_cookidoo[0] / "fail").touch()
     soups, mains, planned, notes, recently = asyncio.run(k.gather(WEEK[:3]))
-    assert planned == {} and mains and notes == ["Sem acesso ao Cookidoo (cookidoo week: Not signed in); o plano não tem em conta o My week."]
+    assert planned == {} and mains and notes == ["Sem acesso ao Cookidoo (cookidoo week: Not signed in): o plano não tem em conta o My week."]
 
 
 def plan_orders(fake):
@@ -379,7 +379,7 @@ def test_commit_writes_the_menu_and_only_committed_plans_of_the_last_two_weeks_c
 def test_a_hung_cookidoo_ends_in_a_clear_error_not_a_hung_chat(library, fake_cookidoo, monkeypatch):
     (fake_cookidoo[0] / "slow").touch()
     monkeypatch.setattr(k, "COOKIDOO_TIMEOUT", 1)
-    with pytest.raises(k.ToolError, match="sem resposta do Cookidoo em 1 s"):
+    with pytest.raises(k.ToolError, match="no answer from Cookidoo in 1 s"):
         asyncio.run(k.cookidoo("week", "2026-10-26", "7"))
 
 
@@ -415,7 +415,7 @@ def page(path):
 
 def test_find_recipes_corrects_a_typo_and_says_so(library):
     (library / "Pratos" / "Esparguete à bolonhesa.cook").write_text("---\nservings: 4\n---\n\n@esparguete{500%g}.\n\nCozer.\n")
-    assert asyncio.run(k.find_recipes("esparguette")) == "Sem 'esparguette'; com 'esparguete': 1 receita(s):\n" + page("Pratos/Esparguete à bolonhesa")
+    assert asyncio.run(k.find_recipes("esparguette")) == "Sem 'esparguette', com 'esparguete': 1 receita(s):\n" + page("Pratos/Esparguete à bolonhesa")
 
 
 def test_sal_is_not_salmao():
@@ -472,7 +472,7 @@ def test_a_description_returns_the_closest_recipes_and_says_so(library, reranker
     _, scores = reranker
     scores |= {"Sopa de legumes": 0.9, "Frango assado": 0.6, "Bolo de iogurte": 0.2}   # the cake is below the bar
     assert asyncio.run(k.find_recipes("algo leve")) == (
-        "Nenhuma com todas as palavras de 'algo leve'; as mais próximas: 2 receita(s):\n"
+        "Nenhuma com todas as palavras de 'algo leve'. As mais próximas: 2 receita(s):\n"
         + page("Sopas/Sopa de legumes") + "\n" + page("Pratos/Frango assado"))
 
 
@@ -650,8 +650,8 @@ def test_a_day_that_has_passed_does_not_change(library, fake_cookidoo, monkeypat
         def today(cls):
             return date(2026, 10, 28)
     monkeypatch.setattr(k, "date", Wednesday)
-    with pytest.raises(k.ToolError, match="já passou"):
-        adjusted_week([{"day": "ter", "swap": True}])
+    before, said, after = adjusted_week([{"day": "ter", "swap": True}])
+    assert said == "ter 27/10 já passou: só os dias de hoje em diante mudam." and after["plan"] == before
 
 
 def test_a_new_plan_keeps_the_days_already_eaten(library, fake_cookidoo, monday, monkeypatch):
@@ -680,3 +680,32 @@ def test_the_server_starts_and_offers_its_tools():
             return {t.name for t in (await session.list_tools()).tools}
     assert asyncio.run(tools()) == {"plan_week", "adjust_week", "commit_plan", "swap_soup", "rate_dish", "find_recipes",
                                     "groceries_preview", "sync_cookidoo"}
+
+
+def test_a_dish_named_like_a_weekday_is_a_dish():
+    p = plan()
+    day = next(d for d in p["days"] if d["main"] and date.fromisoformat(d["date"]).weekday() != 3)
+    day["main"] = {**day["main"], "name": "Quiche de legumes"}
+    assert k.resolve({"plan": p}, "quiche") == day["date"]
+
+
+def test_a_recipe_without_tags_gets_its_first_rating(library):
+    path = library / "Sopas" / "Sopa de legumes.cook"
+    asyncio.run(k.rate_dish("sopa de legumes", None))   # nothing to clear
+    assert "tags" not in path.read_text()
+    assert asyncio.run(k.rate_dish("sopa de legumes", "liked")) == "Anotado: Sopa de legumes entra mais vezes nos planos."
+    assert k.read(path)["metadata"]["map"]["tags"] == ["favorita"]
+
+
+def test_relink_points_the_plans_at_a_moved_recipe(library, tmp_path, monkeypatch):
+    (library / "plans").mkdir(exist_ok=True)
+    (library / "plans" / "w.menu").write_text("- @./Pratos/Garlic toast{} \\\n- sobras: Garlic toast \\\n- sobras: Garlic toast rústico\n")
+    dish = {"source": "library", "id": "Pratos/Garlic toast", "name": "Garlic toast",
+            "url": "https://recipes.test/recipe/Pratos/Garlic%20toast.html"}
+    monkeypatch.setattr(k, "PLAN", tmp_path / "plan.json")
+    k.PLAN.write_text(json.dumps({"exclude": ["Pratos/Garlic toast"], "plan": {"days": [{"main": dish}], "soups": []}}))
+    assert k.relink("Pratos/Garlic toast", "Pequeno-almoço/Torrada de alho") == 1
+    assert (library / "plans" / "w.menu").read_text() == "- @./Pequeno-almoço/Torrada de alho{} \\\n- sobras: Torrada de alho \\\n- sobras: Garlic toast rústico\n"
+    assert json.loads(k.PLAN.read_text()) == {"exclude": ["Pequeno-almoço/Torrada de alho"], "plan": {"days": [{"main": {
+        "source": "library", "id": "Pequeno-almoço/Torrada de alho", "name": "Torrada de alho",
+        "url": "https://recipes.test/recipe/Pequeno-almo%C3%A7o/Torrada%20de%20alho.html"}}], "soups": []}}

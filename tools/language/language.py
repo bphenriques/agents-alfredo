@@ -21,7 +21,7 @@ RELATIVE = {"hoje": 0, "today": 0, "amanha": 1, "tomorrow": 1, "depois de amanha
 
 
 class NotUnderstood(ValueError):
-    """The words are not what was asked for; the message says what to pass instead."""
+    """The words are not what was asked for, and the message says what to pass instead."""
 
 
 def plain(text):

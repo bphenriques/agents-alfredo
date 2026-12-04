@@ -1,17 +1,17 @@
-# Alfredo's programs, tested on build. Each sits in its own folder; recipes and language are the modules they share.
+# Alfredo's programs, tested on build. Each sits in its own folder, and recipes, language and server are the modules they share.
 { pkgs, lib, facts }:
 let
   inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars;
 
   fill = import ./fill.nix { inherit lib; };
   tests = import ./tests.nix { inherit pkgs lib; };
-  cook = lib.getExe pkgs.cook-cli;
-  planFile = "${stateRoot}/meals-plan.json";   # meals' current plan, which drafts relinks on a rename
 
   shared = name: values: pkgs.python3Packages.toPythonModule
     (pkgs.writeTextDir "${pkgs.python3.sitePackages}/${name}.py" (fill name values));
-  recipes = shared "recipes" { inherit cook; };
+  recipes = shared "recipes" { cook = lib.getExe pkgs.cook-cli; };
   language = shared "language" { };
+  server = shared "server" { };
+  mcp = [ server pkgs.python3Packages.mcp ];   # what an MCP server needs
 
   # Depending on the tests means a failing program never builds, so it never deploys.
   program = name: libraries: values: (pkgs.writers.writePython3Bin name { libraries = [ recipes language ] ++ libraries; flakeIgnore = [ "E501" ]; }
@@ -21,15 +21,16 @@ let
   cookidoo = program "cookidoo" [ pkgs.python3Packages.cookidoo-api ] {
     tokenFile = "${stateRoot}/cookidoo-token.json"; library = "${recipesRoot}/library"; collection = cookidooCollection;
   };
-  meals = program "meals" [ pkgs.python3Packages.mcp ] {
-    library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit planFile cook modelUrl rerankModel;
+  meals = program "meals" mcp {
+    library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit modelUrl rerankModel;
+    planFile = "${stateRoot}/meals-plan.json";
   };
   # Drafts sit beside the library, so the site, plans and shopping lists never see them.
-  drafts = program "drafts" (with pkgs.python3Packages; [ mcp recipe-scrapers ]) {
-    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; inherit planFile modelUrl model speechUrl cook;
+  drafts = program "drafts" (mcp ++ [ pkgs.python3Packages.recipe-scrapers ]) {
+    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; meals = lib.getExe meals; inherit modelUrl model speechUrl;
     ytDlp = lib.getExe pkgs.yt-dlp; curl = lib.getExe pkgs.curl; magick = lib.getExe' pkgs.imagemagick "magick";
   };
-  agenda = program "agenda" (with pkgs.python3Packages; [ mcp icalendar recurring-ical-events tzdata ]) {
+  agenda = program "agenda" (mcp ++ (with pkgs.python3Packages; [ icalendar recurring-ical-events tzdata ])) {
     inherit calendarsRoot defaultCalendar syncCalendars;
   };
 in

@@ -1,7 +1,7 @@
 ---
 name: recipe-new
 description: Add a recipe the user describes to the recipe library, asking for what is missing.
-version: 3.0.0
+version: 3.0.1
 metadata:
   hermes:
     category: productivity
@@ -17,10 +17,10 @@ The user describes a recipe of their own, or wants a dish that is not in the lib
 ## Procedure
 
 Code makes the draft from the user's words and the user resolves its checks.
+A tool error is for you, not the user: do what it says, and ask the user only when it tells you to.
 
-1. Ask in one message for whatever is missing: the name, the category (`Pratos`, `Sopas`, `Sobremesas`,
-   `Pequeno-almoço`, `Molhos`, `Acompanhamentos`, `Bases`, `Bebidas` or `Bebé`), servings, total time in minutes, difficulty, each ingredient with its
-   quantity, and the steps.
+1. Ask in one message for whatever is missing: the name, the category (one of those `draft_recipe_from_text`
+   takes), servings, total time in minutes, difficulty, each ingredient with its quantity, and the steps.
    Never guess a quantity.
 2. `find_recipes` to check it is not in the library already.
 3. `draft_recipe_from_text` with the name, the category, and the recipe in the user's words as `text`, adding nothing:

@@ -1,4 +1,4 @@
-# A tool's source with its @placeholders@ filled; one left unfilled fails the build.
+# A tool's source with its @placeholders@ filled. One left unfilled fails the build.
 { lib }:
 name: values:
 let

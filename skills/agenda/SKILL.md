@@ -1,7 +1,7 @@
 ---
 name: agenda
 description: Read and change the user's calendar events and tasks.
-version: 1.5.0
+version: 1.5.1
 metadata:
   hermes:
     category: productivity
@@ -37,7 +37,7 @@ the same tool again with the same arguments and `confirmed` true.
 | cancel or remove an event | `remove_event` |
 | what tasks do I have | `list_tasks` |
 | something to do, maybe by a day: "tenho de pagar a luz até sexta" | `add_task` |
-| a reminder at a time: "lembra-me às 18h de ligar à mãe" | `add_task` with `time`, and `due` when they name a day; never `cronjob` |
+| a reminder at a time: "lembra-me às 18h de ligar à mãe" | `add_task` with `time`, and `due` when they name a day |
 | a message with `[From the menu's Tasks input: …]` beside it | `add_task` with what they wrote, and `time` and `due` when it names them, unless it answers your last question |
 | change a task's name, date or reminder time | `edit_task` |
 | a task is done | `complete_task` |

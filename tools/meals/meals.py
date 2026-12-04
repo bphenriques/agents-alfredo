@@ -2,7 +2,9 @@
 keeps the current plan, and hands groceries to the `cookidoo` program."""
 import argparse
 import asyncio
+import contextlib
 import difflib
+import fcntl
 import json
 import random
 import re
@@ -14,20 +16,19 @@ from pathlib import Path
 from typing import Literal, TypedDict
 from urllib.parse import quote
 
-from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from language import WEEKDAYS, label, plain
-from recipes import LEVELS, read, write
+from language import DAY_NAMES, label, plain
+from recipes import CATEGORIES, COOK, LEVELS, read, write
+from server import Refused, server
 
 PLAN = Path("@planFile@")
 LIBRARY = Path("@library@")
 SITE = "@site@"
-COOK = "@cook@"
 COOKIDOO = "@cookidoo@"
-COOKIDOO_TIMEOUT = 120   # seconds; a hung network must not hang the chat
+COOKIDOO_TIMEOUT = 120   # seconds: a hung network must not hang the chat
 MODEL_URL = "@modelUrl@"
 RERANK_MODEL = "@rerankModel@"
-RERANK_TIMEOUT = 60   # seconds; the server may be swapping its models, which takes up to 40
+RERANK_TIMEOUT = 60   # seconds: the server may be swapping its models, which takes up to 40
 CLOSEST, CLOSE_ENOUGH = 8, 0.5   # how many recipes a description returns, and the least relevance each needs
 
 # Whole words (plurals too) in ingredient names, Portuguese and English. Animals and processed meats only: cuts such
@@ -45,7 +46,7 @@ SOUP_DAYS = 3
 COURSES = {"Pratos": "main", "Sopas": "soup"}   # the library folders the planner plans from
 RATINGS = {"liked": "favorita", "never": "nunca"}   # each rating's tag, which the Cookidoo sync keeps on its copies
 GATHERING = "grupos"   # a tag for dishes meant for guests, planned only when the user names one
-MEAL_SERVINGS = 2   # one per adult; a main lasts as many days as its servings cover
+MEAL_SERVINGS = 2   # one per adult, and a main lasts as many days as its servings cover
 LEFTOVER_DAYS = 3   # days after cooking that leftovers are still eaten
 SHOWN_FOR = timedelta(hours=1)   # a "sim" in a later chat must not save a plan the user no longer has in front of them
 
@@ -56,8 +57,8 @@ def words(*terms):
 
 MEAT_RE, FISH_RE = words(*MEAT), words(*FISH)
 
-mcp = MCPServer("meals")
-plan_lock = asyncio.Lock()   # one change to the current plan at a time
+mcp, tool = server("meals")
+plan_lock = asyncio.Lock()   # one change to the current plan at a time, in this server
 
 
 def protein_of(ingredients, declared=None):
@@ -94,12 +95,12 @@ def library():
 
 
 async def cookidoo(*args, order=None):
-    """Run the cookidoo program and return its JSON; its one-line error becomes the exception."""
+    """Run the cookidoo program and return its JSON. Its one-line error becomes the exception."""
     try:
         done = await asyncio.to_thread(subprocess.run, [COOKIDOO, *args], input=order and json.dumps(order),
                                        capture_output=True, text=True, timeout=COOKIDOO_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise ToolError(f"cookidoo {args[0]}: sem resposta do Cookidoo em {COOKIDOO_TIMEOUT} s") from None
+        raise ToolError(f"cookidoo {args[0]}: no answer from Cookidoo in {COOKIDOO_TIMEOUT} s") from None
     if done.returncode:
         raise ToolError(done.stderr.strip().splitlines()[-1] if done.stderr.strip() else f"cookidoo {args[0]} failed")
     return json.loads(done.stdout)
@@ -122,7 +123,7 @@ async def gather(span):
                 "source": "cookidoo", "id": r["id"], "cookidoo_id": r["id"], "name": r["name"], "url": r["url"],
                 "protein": "unknown", "minutes": None, "difficulty": None, "servings": None}
     except ToolError as e:
-        notes.append(f"Sem acesso ao Cookidoo ({e}); o plano não tem em conta o My week.")
+        notes.append(f"Sem acesso ao Cookidoo ({e}): o plano não tem em conta o My week.")
     return found["soup"], found["main"], planned, notes, recent(span[0])
 
 
@@ -150,7 +151,7 @@ def clash(a, b):
 
 
 def within(r, limit):
-    """Whether a main fits a limit {"max_minutes": n, "difficulty": the hardest allowed}; a missing field never fits."""
+    """Whether a main fits a limit {"max_minutes": n, "difficulty": the hardest allowed}. A missing field never fits."""
     limit = limit or {}
     if limit.get("max_minutes") and not (r["minutes"] and r["minutes"] <= limit["max_minutes"]):
         return False
@@ -273,7 +274,7 @@ def compose(span, soups, mains, planned, keep_mains, keep_soups, exclude, recent
                 notes.append(f"{label(d)}: não há mais pratos " + (f"({limit}) por usar." if limit else f"de {PROTEINS.get(want, want)} por usar."))
                 continue
             if (pick["servings"] or MEAL_SERVINGS) < people[i]:
-                notes.append(f"{label(d)}: nenhum prato serve {people[i]}; {pick['name']} serve {pick['servings'] or MEAL_SERVINGS}.")
+                notes.append(f"{label(d)}: nenhum prato serve {people[i]}, e {pick['name']} serve {pick['servings'] or MEAL_SERVINGS}.")
             elif not fits:
                 notes.append(f"{label(d)}: {pick['name']} fica junto de outro prato de {PROTEINS[pick['protein']]} ou difícil.")
             place(i, pick)
@@ -377,7 +378,7 @@ async def commit(state):
             state["in_week"] = [p for p in ours if p[0] not in span and p[0] >= today] + want
             notes += [f"No My week: {len(want)} prato(s) do Cookidoo."] if want else []
         except ToolError as e:
-            notes.append(f"O My week não foi atualizado ({e}); guarda de novo para tentar outra vez.")
+            notes.append(f"O My week não foi atualizado ({e}): guarda de novo para tentar outra vez.")
     order = {"recipes": [r["cookidoo_id"] for r in cookidoo_recipes], "items": [f"{name} {qty}".strip() for name, qty in items]}
     sent = state.get("shopping")
     try:
@@ -387,23 +388,36 @@ async def commit(state):
         notes.append(f"Na lista de compras do Cookidoo: ingredientes de {len(cookidoo_recipes)} receita(s) do Cookidoo "
                      f"e {len(items)} artigo(s).")
     except ToolError as e:
-        notes.append(f"A lista de compras não foi atualizada ({e}); guarda de novo para tentar outra vez.")
+        notes.append(f"A lista de compras não foi atualizada ({e}): guarda de novo para tentar outra vez.")
     save(state)
     return state, notes
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def commit_plan() -> str:
     """Save the current plan to the recipe library, where the recipes site shows it with links, put its Cookidoo
     dishes in Cookidoo's My week and its groceries on Cookidoo's shopping list, and return the summary to relay as it
-    is. Only when the user says to save or confirm it; a later change to the plan or its recipes needs saving again."""
-    async with plan_lock:
+    is. Only when the user says to save or confirm it. A later change to the plan or its recipes needs saving again."""
+    async with changing_plan():
         state = load()
         if not shown_lately(state):
             raise ToolError("This plan was not shown in the last hour: call plan_week, relay it, and save only "
                             "when the user confirms it.")
         state, notes = await commit(state)
     return "\n".join([summary(state), *notes])
+
+
+@contextlib.asynccontextmanager
+async def changing_plan():
+    """One change to the plan at a time, in this server and across `meals relink`, which drafts runs."""
+    async with plan_lock:
+        with open(lock_file(), "w") as lock:
+            await asyncio.to_thread(fcntl.flock, lock, fcntl.LOCK_EX)
+            yield
+
+
+def lock_file():
+    return PLAN.with_name(f".{PLAN.name}.lock")
 
 
 def load():
@@ -436,11 +450,10 @@ def resolve(state, day):
     or a dish on it."""
     dates = [d["date"] for d in state["plan"]["days"]]
     text = plain(day)
-    nth = re.match(r"([2-6])\s*[af]", text)   # segunda-feira is the 2nd day, so 2f is Monday
+    weekday = DAY_NAMES.get(re.sub(r"[ -]feira$", "", text))   # whole words: a dish such as quiche is no day
     for iso in dates:
         d = date.fromisoformat(iso)
-        named = text[:3] == plain(WEEKDAYS[d.weekday()]) or nth and int(nth[1]) - 2 == d.weekday()
-        if text in (iso, f"{d:%d/%m}", f"{d.day}/{d.month}") or named:
+        if text in (iso, f"{d:%d/%m}", f"{d.day}/{d.month}") or weekday == d.weekday():
             return iso
     for d in state["plan"]["days"]:
         if d["main"] and text in plain(d["main"]["name"]):
@@ -534,10 +547,10 @@ def kept(state, skip_soup=None):
     return mains, soups
 
 
-@mcp.tool(structured_output=False)   # plain text for the user; a structured copy would only double it
+@tool
 async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] | None = None, different: bool = False) -> str:
     """The week's meal plan, as a table to relay as it is. Without wishes, shows the current plan if there is one for
-    these days, saved or shown in the last hour, and makes one otherwise; with wishes, or different, makes a new one.
+    these days, saved or shown in the last hour, and makes one otherwise. With wishes, or different, it makes a new one.
     To change the plan afterwards, use adjust_week.
 
     start: first day, YYYY-MM-DD (default: the current plan's while today is in it, otherwise today).
@@ -546,7 +559,7 @@ async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] 
     holds every day, and a recipe or food goes on the first free day ("esta semana sem tempo, e algo com salmão").
     different: true for other options: a new plan that avoids every dish of the current one, keeping its wishes.
     """
-    async with plan_lock:
+    async with changing_plan():
         current = load() if PLAN.exists() else None
         if start:
             first = date.fromisoformat(start)
@@ -588,23 +601,23 @@ async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] 
     return summary(state)
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def adjust_week(changes: list[Wish]) -> str:
     """Change the current plan as the week unfolds and return the table to relay as it is. Every dish the user has
-    seen stays, except on the days a change frees; earlier wishes stay too. Call it again for each new change.
+    seen stays, except on the days a change frees, and earlier wishes stay too. Call it again for each new change.
 
     changes: each names a `day` as the user or the table says it ("quarta", "qua", "28/10"), or the dish to replace
     ("lasanha"), and any of:
     people: how many eat that day ("temos 6 à mesa"): its dish must serve them, so it leaves fewer leftovers.
-    away: true when nobody dines at home ("jantamos fora"), its leftovers then go to the next day; false undoes it.
+    away: true when nobody dines at home ("jantamos fora"), its leftovers then go to the next day. False undoes it.
     note: a day that needs no dish from the planner, in the user's words ("restos do almoço").
     recipe: a dish the user named. ingredient: a food they want, as they say it ("salmão", "salmon", even misspelt).
     protein: "meat", "fish" or "vegetarian". max_minutes, difficulty ("easy", "medium" or "hard", the hardest
     allowed): e.g. "algo rápido" is 30 and "easy".
-    swap: true for just another dish; on a day of leftovers, it changes the dish they come from.
+    swap: true for just another dish. On a day of leftovers, it changes the dish they come from.
     Any other change is about that day itself. Days before today never change.
     """
-    async with plan_lock:
+    async with changing_plan():
         state = load()
         stored, (mains, soups), exclude = dict(state.get("wishes", {})), kept(state), set(state["exclude"])
         for change in changes:
@@ -612,7 +625,7 @@ async def adjust_week(changes: list[Wish]) -> str:
                 raise ToolError("Each change needs a day: the one it is about.")
             iso = resolve(state, change["day"])
             if date.fromisoformat(iso) < date.today():
-                raise ToolError(f"{label(iso)} já passou: só os dias de hoje em diante mudam.")
+                raise Refused(f"{label(iso)} já passou: só os dias de hoje em diante mudam.")
             day = next(d for d in state["plan"]["days"] if d["date"] == iso)
             about_dish = change.get("swap") or any(k in change for k in DISH)
             if about_dish and day["fixed"] == "cookidoo":
@@ -707,16 +720,21 @@ def retag(path, rating):
     tags = read(path)["metadata"]["map"].get("tags") or []
     want = [t for t in tags if t not in RATINGS.values()] + ([RATINGS[rating]] if rating else [])
     text = path.read_text()
-    new = re.sub(r"(?m)^tags:.*$", lambda _: f"tags: {json.dumps(want, ensure_ascii=False)}", text, count=1)
+    line = f"tags: {json.dumps(want, ensure_ascii=False)}"
+    new, found = re.subn(r"(?m)^tags:.*$", lambda _: line, text, count=1)
+    if not found:   # drafts write no tags, so the first rating adds the line
+        if not want:
+            return
+        new = re.sub(r"(?s)\A(---\n.*?\n)(---\n)", lambda m: f"{m[1]}{line}\n{m[2]}", text, count=1)
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(new)
     if read(tmp)["metadata"]["map"].get("tags") != want:
         tmp.unlink()
-        raise ToolError(f"Could not set the tags of {path.stem}; edit its frontmatter by hand.")
+        raise ToolError(f"Could not set the tags of {path.stem}: the user edits its frontmatter by hand.")
     tmp.replace(path)
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def rate_dish(recipe: str, rating: Literal["liked", "never"] | None) -> str:
     """Remember what the household thinks of a main dish or soup, and return a line to relay as it is.
 
@@ -730,13 +748,13 @@ async def rate_dish(recipe: str, rating: Literal["liked", "never"] | None) -> st
             "never": f"Anotado: {dish['name']} não volta a ser planeado.", None: f"Anotado: {dish['name']} volta ao normal."}[rating]
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def swap_soup(day: str) -> str:
     """Change the soup that covers a day of the current plan and return the updated summary to relay as it is.
 
     day: any day the soup covers, e.g. "quinta", "29/10" or "2026-10-29".
     """
-    async with plan_lock:
+    async with changing_plan():
         state = load()
         iso = resolve(state, day)
         block = next(b for b in state["plan"]["soups"] if b["start"] <= iso <= b["end"])
@@ -764,8 +782,8 @@ def groceries(state):
     return cookidoo_recipes, items
 
 
-@mcp.tool(structured_output=False)
-async def find_recipes(words: str, folder: str | None = None, max_minutes: int | None = None,
+@tool
+async def find_recipes(words: str, folder: Literal[CATEGORIES] | None = None, max_minutes: int | None = None,
                        difficulty: Literal["easy", "medium", "hard"] | None = None,
                        protein: Literal["meat", "fish", "vegetarian"] | None = None) -> str:
     """The library's recipes whose name or ingredients hold every word given: a food in any form or language
@@ -775,7 +793,7 @@ async def find_recipes(words: str, folder: str | None = None, max_minutes: int |
     for read_recipe, each with its page's link to give the user as is, those named so first.
 
     folder: one folder to look in, e.g. "Sopas" or "Acompanhamentos".
-    max_minutes, difficulty, protein: what every recipe must meet, e.g. protein "vegetarian" for "sem carne nem peixe";
+    max_minutes, difficulty, protein: what every recipe must meet, e.g. protein "vegetarian" for "sem carne nem peixe".
     the words never carry these."""
     limit = check(max_minutes, difficulty)
 
@@ -800,9 +818,9 @@ async def find_recipes(words: str, folder: str | None = None, max_minutes: int |
     known, dishes = dictionary(), await asyncio.to_thread(scan)
     found, note = matching(words), ""
     if not found and (fixed := corrected(words, known, dishes)):
-        found, note = matching(fixed), f"Sem {words!r}; com {fixed!r}: "
+        found, note = matching(fixed), f"Sem {words!r}, com {fixed!r}: "
     if not found and (found := await asyncio.to_thread(closest, words, dishes)):
-        note = f"Nenhuma com todas as palavras de {words!r}; as mais próximas: "
+        note = f"Nenhuma com todas as palavras de {words!r}. As mais próximas: "
     if not found:
         asked = ", ".join(filter(None, [limit and described(limit), protein and PROTEINS[protein]]))
         return f"Nenhuma receita com {words!r}" + (f" em {folder}" if folder else "") + (f" ({asked})" if asked else "") + "."
@@ -810,7 +828,7 @@ async def find_recipes(words: str, folder: str | None = None, max_minutes: int |
                       *(["…"] if len(found) > 40 else [])])
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def groceries_preview() -> str:
     """What committing the current plan puts on Cookidoo's shopping list, as tables to show the user exactly as
     they are."""
@@ -823,10 +841,10 @@ async def groceries_preview() -> str:
     return "\n".join(rows)
 
 
-@mcp.tool(structured_output=False)
+@tool
 async def sync_cookidoo() -> str:
     """Copy the household's Cookidoo collection into the recipe library, so new Cookidoo recipes can be planned.
-    Cookidoo itself is only read. Safe to run any time; it also runs daily."""
+    Cookidoo itself is only read. Safe to run any time, and it also runs daily."""
     return "\n".join(["Cookidoo sincronizado:", *(f"- {line}" for line in await cookidoo("sync"))])
 
 
@@ -839,6 +857,40 @@ async def preview(start, days):
     return summary({"start": first.isoformat(), "plan": plan})
 
 
+def relink(old, new):
+    """Point the saved plans and the current one at a recipe that moved or was renamed (Pratos/Arroz de pato), and
+    return how many saved plans changed."""
+    leftovers = re.compile(rf"(?m)^(- sobras: ){re.escape(old.split('/')[-1])}( \\)?$")   # the whole name: Frango is not Frango assado
+    changed = 0
+    with open(lock_file(), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for menu in (LIBRARY / "plans").glob("*.menu"):
+            text = menu.read_text()
+            relinked = leftovers.sub(lambda m: f"{m[1]}{new.split('/')[-1]}{m[2] or ''}", text.replace(f"@./{old}{{", f"@./{new}{{"))
+            if relinked != text:
+                write(menu, relinked)
+                changed += 1
+        if PLAN.exists():
+            write(PLAN, json.dumps(renamed(json.loads(PLAN.read_text()), old, new), ensure_ascii=False))
+    return changed
+
+
+def renamed(state, old, new):
+    """The current plan pointing at `new` wherever it pointed at `old`, or its next save writes the old one back."""
+    def walk(node):
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, dict):
+            return node
+        node = {k: walk(v) for k, v in node.items()}
+        if node.get("source") == "library" and node.get("id") == old:
+            node |= {"id": new, "name": new.split("/")[-1], "url": f"{SITE}/recipe/{quote(new)}.html"}
+        return node
+    state = walk(state)
+    state["exclude"] = [new if x == old else x for x in state.get("exclude", [])]
+    return state
+
+
 def main():
     p = argparse.ArgumentParser(prog="meals", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
@@ -846,12 +898,17 @@ def main():
     c = sub.add_parser("propose", help="print a fresh plan, without touching the agent's current one")
     c.add_argument("--start")
     c.add_argument("--days", type=int, default=7)
+    r = sub.add_parser("relink", help="point the plans at a recipe that moved, and print how many saved plans changed (drafts runs it)")
+    r.add_argument("old")
+    r.add_argument("new")
     args = p.parse_args()
     match args.command:
         case "serve":
             mcp.run()
         case "propose":
             print(asyncio.run(preview(args.start, args.days)))
+        case "relink":
+            print(relink(args.old, args.new))
 
 
 if __name__ == "__main__":

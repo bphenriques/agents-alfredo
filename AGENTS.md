@@ -11,21 +11,29 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 
 - The model relays, the code composes. A tool returns short text ready to show, never structured data for the model to format.
 - Skills say when to call a tool and to relay its reply verbatim. Rules live in the tools.
+- A refusal for the user is a `Refused`, in the user's language, and is the tool's reply. A `ToolError` is an English
+  instruction to the model.
 - The definition is a plain function of `pkgs` and `facts`. It never names a host, network or secret backend.
 
 ## Layout
 
 - `persona/`: the prompt files. `skills/`: Alfredo's runtime skills, not coding-agent ones.
 - A domain is a program in `tools/<name>/` and, when the model needs guidance, a skill in `skills/<name>/`. It reaches
-  only its own facts: meals the recipe library, agenda the calendars.
+  only its own facts: meals the recipe library and plans, agenda the calendars.
+- The plans are meals' and the calendars agenda's: another program changes them only through the owner's command
+  line, as drafts runs `meals relink`. The recipe library is shared, in the format `recipes.py` holds.
+- A domain's program is an MCP server: `server(name)` gives it `mcp` and the `tool` decorator, and `<name> serve` runs
+  it. Any other command is for another program or the operator.
 - What programs share is a module, never an import of another program: `tools/recipes/recipes.py` holds the library
-  format, `tools/language/language.py` the household's words (days, times, labels).
+  format, `tools/language/language.py` the household's words (days, times, labels), `tools/server/server.py` how a tool
+  replies.
 - Programs keep standard values (ISO dates, iCalendar, Cooklang) and talk to each other in them. Only replies speak
-  the household's language, through `language`.
+  the household's language, through `language`. drafts replies in English.
 
 ## Tools
 
 - `@placeholders@` are filled by Nix, and an unfilled one fails the build.
+- A tool is a plain function, run in a thread one at a time, or a coroutine when it awaits and keeps its own lock.
 - Every program and shared module has a pytest file beside it, run on build. Add a test with every behaviour change.
 - `nix flake check` runs the tests, flake8 and an evaluation of the whole definition.
 
