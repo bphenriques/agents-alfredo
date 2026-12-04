@@ -1,7 +1,7 @@
 ---
 name: budget
 description: Read and change the household budget kept in the vault's budget notes.
-version: 1.0.0
+version: 1.1.0
 metadata:
   hermes:
     category: productivity
@@ -19,7 +19,8 @@ the joint account ("conta conjunta"), what a row costs, what changing one would 
 Every `budget` tool returns text for the user. Reply with it exactly as returned, then at most one short question.
 A tool error is for you, not the user: do what it says, and ask the user only when it tells you to.
 
-Pass rows and amounts as the user said them ("vodafone", "prenda de Natal", "45", "+10"). Never add up amounts,
+Pass rows and sections as the user said them ("vodafone", "prenda de Natal", "despesas fixas"). A new amount goes in
+`amount` (negative for a refund), a change by some value in `difference` ("+10", "-5"). Never add up amounts,
 convert frequencies or work out totals yourself.
 
 `budget_update`, `budget_add` and `budget_remove` first return a question. Relay it. Only after the user says yes
@@ -30,7 +31,7 @@ convert frequencies or work out totals yourself.
 | how is the budget, how much is left, totals for the month or the year | `budget_summary`, `period` "year" when they say year |
 | how much do I owe or send to the joint account | `budget_summary` |
 | how much is a row, what is in a category | `budget_entries` with their words |
-| what if a row changed, can I afford something | `budget_what_if` with the row and the new amount or difference |
+| what if a row changed, can I afford something | `budget_what_if` with the row and `amount` or `difference` |
 | a row now costs something else | `budget_update` |
-| a new recurring cost or saving | `budget_add`: ask which note and section when they did not say |
+| a new recurring cost or saving | `budget_add` with the section they named; its reply lists the sections when it needs one |
 | a row is gone, cancelled | `budget_remove` |
