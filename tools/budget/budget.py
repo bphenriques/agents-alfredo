@@ -2,6 +2,7 @@
 validates and edits them."""
 import argparse
 import asyncio
+import difflib
 import html
 import json
 import re
@@ -17,7 +18,9 @@ ROOT = "@budgetRoot@"   # the vault folder holding the budget notes
 CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
 TIMEOUT = 30   # seconds; the vault is a network mount, and a hung one must not hold the server's lock forever
 PER = {"monthly": "mês", "quarterly": "trimestre", "yearly": "ano"}
+KINDS = {"expense": "despesas", "savings": "poupança", "income": "rendimento"}
 UNREADABLE = "Não consigo ler o orçamento agora. Tenta daqui a pouco."
+PROBLEMS, CHANGED = 3, 4   # fin's exit codes for a change that would add a problem, and for a guard that tripped
 
 mcp, tool = server("budget")
 asked = {}   # each change awaiting confirmation, and when it was asked
@@ -29,13 +32,13 @@ def fin(command, *args):
         run = subprocess.run([FIN, command, *args, "--json", f"--dir={ROOT}"], capture_output=True, text=True, timeout=TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         raise Refused(UNREADABLE) from None
+    if run.returncode == PROBLEMS:
+        reasons = [line.split(": ", 1)[-1] for line in run.stderr.strip().splitlines()[1:]]
+        raise Refused(f"Não gravei: a nota ficaria com um problema ({'; '.join(reasons)}).")
+    if run.returncode == CHANGED:
+        raise Refused("Isso mudou entretanto. Pergunta-me outra vez.")
     if run.returncode == 2:
-        message = run.stderr.strip()
-        if "would add problems" in message:
-            raise Refused("Não gravei: a alteração deixaria a tabela com problemas. Vê a nota no Obsidian.")
-        if "changed since it was read" in message:
-            raise Refused("Essa linha mudou entretanto. Pergunta-me outra vez.")
-        raise ToolError(message)
+        raise ToolError(run.stderr.strip())
     if run.returncode:
         raise Refused(UNREADABLE)
     return json.loads(run.stdout)
@@ -56,26 +59,26 @@ def name(row):
     return f"{row['category']} ({row['description']})" if extra else row["category"]
 
 
-def cost(row):
-    return f"{eur(row['amount'])}/{PER[row['frequency']]}"
-
-
 def per(row):
     return f"{eur(row['amount'])} por {PER[row['frequency']]}"
+
+
+def note_of(row):
+    return row["id"].rsplit(":", 1)[0]
 
 
 def describe(row):
     """A row with its cost, its share when split, and what it comes to a month when that differs."""
     shared = row["split"] is not None
     extra = [f"partilhada {row['split']:.0%}" if shared else "",
-             f"≈ {eur(row['monthly'])}/mês" if row["frequency"] != "monthly" or shared else ""]
-    return " · ".join([f"{name(row)}: {cost(row)}", *filter(None, extra)])
+             f"≈ {eur(row['monthly'])} por mês" if row["frequency"] != "monthly" or shared else ""]
+    return " · ".join([f"{name(row)}: {per(row)}", *filter(None, extra)])
 
 
 def fits(words, label):
     """Whether each of the user's words starts a word of `label`: plain substrings would find "renda" in "Prendas"."""
-    names = re.findall(r"\w+", plain(label))
-    return all(any(n.startswith(w) for n in names) for w in re.findall(r"\w+", plain(words)))
+    names = words_of(label)
+    return all(any(n.startswith(w) for n in names) for w in words_of(words))
 
 
 def confirm(change, confirmed):
@@ -104,12 +107,21 @@ def pick(words, items, label, where):
     raise Refused(f"'{words}' pode ser: {', '.join(options)}. Qual?")
 
 
-def find(row):
-    rows = fin("entries")
-    found = pick(row, rows, name, lambda r: r["id"].rsplit(":", 1)[0])
+def find(row, rows=None):
+    found = pick(row, rows or fin("entries"), name, lambda r: f"{note_of(r)}, {per(r)}")
     if not found:
         raise Refused(f"Não encontro '{row}' no orçamento.")
     return found
+
+
+def words_of(text):
+    return re.findall(r"\w+", plain(text))
+
+
+def categories(rows):
+    """Every category in use, parents included, in order: "Carro" and "Carro > Seguro"."""
+    parts = [r["category"].split(" > ") for r in rows]
+    return list(dict.fromkeys(" > ".join(p[:k]) for p in parts for k in range(1, len(p) + 1)))
 
 
 def change_of(amount, difference):
@@ -118,23 +130,22 @@ def change_of(amount, difference):
     return [f"--amount={amount}"] if amount else [f"--by={difference}"] if difference else []
 
 
-def category_line(group):
-    subs = ", ".join(f"{i['name']} {eur(i['amount'])}" for i in group["items"] if i["name"])
-    return f"- {group['name']}: {eur(group['amount'])}" + (f" ({subs})" if subs else "")
+def section_names(found):
+    return [f"{s['heading']} ({s['note']})" if [o["heading"] for o in found].count(s["heading"]) > 1 else s["heading"] for s in found]
 
 
 def unallocated(totals):
     return f"Por alocar: {eur(totals['unallocated'])}"
 
 
-def moves(before, after):
-    return f"Por alocar passa de {eur(before['unallocated'])} para {eur(after['unallocated'])}"
+def moves(before, after, lead="Por alocar"):
+    return f"{lead} passa de {eur(before['unallocated'])} para {eur(after['unallocated'])}"
 
 
 @tool
 def budget_summary(period: str = "month") -> str:
-    """The budget's totals: income, expenses (personal and shared), savings, what is left unallocated, and the
-    transfer the user owes the joint account. `period` is "month" or "year"."""
+    """The budget's totals: income, expenses (personal and shared), savings, what is left unallocated, the transfer the
+    user owes the joint account, and what non-monthly bills come to. `period` is "month" or "year"."""
     if period not in ("month", "year"):
         raise ToolError('period must be "month" or "year"')
     data = fin("summary")
@@ -147,23 +158,29 @@ def budget_summary(period: str = "month") -> str:
         f"- **Por alocar: {eur(t['unallocated'])}**",
         f"- Transferência para a conta conjunta: {eur(t['sharedTransfer'])}",
     ]
+    if t["setAside"]:
+        lines.append(f"- Pôr de parte para despesas não mensais: {eur(t['setAside'])}")
     if data["problems"]:
         lines.append(f"{len(data['problems'])} linha(s) com problemas ficam de fora: corrige no Obsidian.")
+    if data["variants"]:
+        lines.append(f"Categorias escritas de mais de uma forma: {'; '.join(' / '.join(g) for g in data['variants'])}.")
     return "\n".join(lines)
 
 
 @tool
 def budget_entries(query: str = "") -> str:
     """Budget rows matching the user's words (a category, a description), with amount, frequency and split. Empty
-    lists the categories with their monthly totals, and the sections (note headings) rows go under."""
+    lists the categories and the sections (note headings) with their monthly totals."""
     [query] = said(query)
     if not query:
         kinds = fin("categories")
         lines = []
         for kind, title in (("expense", "Despesas"), ("savings", "Poupança"), ("income", "Rendimento")):
             if kinds[kind]:
-                lines += [f"{title} por mês:", *map(category_line, kinds[kind])]
-        return "\n".join([*lines, f"Secções: {', '.join(s['heading'] for s in fin('sections'))}."])
+                lines += [f"{title} por mês:", *(f"- {g['name']}: {eur(g['amount'])}" for g in kinds[kind])]
+        found = fin("sections")
+        totals = ", ".join(f"{n} {eur(s['amount'])}" for n, s in zip(section_names(found), found))
+        return "\n".join([*lines, f"Secções por mês: {totals}."])
     hits = [r for r in fin("entries") if fits(query, f"{r['category']} {r['description']}")]
     return "\n".join(map(describe, hits)) or f"Nada no orçamento com '{query}'."
 
@@ -181,7 +198,7 @@ def budget_what_if(row: str, amount: str = "", difference: str = "") -> str:
     transfer = "" if before["sharedTransfer"] == after["sharedTransfer"] else (
         f", e a transferência conjunta de {eur(before['sharedTransfer'])} para {eur(after['sharedTransfer'])}")
     return (f"Se {name(target)} passar de {per(target)} para {per(preview['set'])}: "
-            f"por alocar passa de {eur(before['unallocated'])} para {eur(after['unallocated'])}{transfer}. Nada foi gravado.")
+            f"{moves(before, after, 'por alocar')}{transfer}. Nada foi gravado.")
 
 
 @tool
@@ -197,7 +214,10 @@ def budget_update(row: str, amount: str = "", difference: str = "", category: st
     target = find(row)
     renames = [f"--to-category={category}"] * bool(category) + [f"--to-description={description}"] * bool(description)
     preview = fin("set", target["id"], f"--category={target['category']}", *change_of(amount, difference), *renames, "--dry-run")
-    new, priced = preview["set"], bool(amount or difference)
+    new = preview["set"]
+    if (new["amount"], new["category"], new["description"]) == (target["amount"], target["category"], target["description"]):
+        raise Refused(f"{name(target)} já está assim.")
+    priced = new["amount"] != target["amount"]
     # Keyed on what the user saw, so a relative change is never applied twice or to a row edited meanwhile.
     seen = ("update", target["id"], target["amount"], target["category"], target["description"],
             new["amount"], new["category"], new["description"])
@@ -213,26 +233,45 @@ def budget_update(row: str, amount: str = "", difference: str = "", category: st
 
 
 @tool
-def budget_add(section: str, category: str, amount: str, description: str = "", frequency: str = "", split: str = "",
-               kind: str = "", confirmed: bool = False) -> str:
-    """Add a row under `section`: a note heading such as "💳 Despesas Fixas" (budget_entries with no words lists them),
-    never a category. `category` may have a parent: "Carro > Via Verde". Leave `frequency` (monthly, quarterly or
-    yearly), `split` (the user's share of a shared cost, 0 to 1; empty for a personal row) and `kind` (expense,
-    savings or income) empty to take the table's defaults. Returns a question first: when the user says yes call again
-    with the same arguments and `confirmed` true."""
-    section, category, amount, description, frequency, split, kind = said(section, category, amount, description, frequency, split, kind)
-    found = fin("sections")
-    place = pick(section, found, lambda s: s["heading"], lambda s: s["note"])
-    if not place:
-        raise Refused(f"Não encontro a secção '{section}'. Há: {', '.join(s['heading'] for s in found)}.")
+def budget_add(category: str, amount: str, section: str = "", description: str = "", frequency: str = "",
+               split: str = "", kind: str = "", confirmed: bool = False) -> str:
+    """Add a recurring row. `category` may have a parent: "Carro > Via Verde". `section` is a note heading such as
+    "💳 Despesas Fixas", never a category; leave it empty when the category already lives in one section. Leave
+    `frequency` (monthly, quarterly or yearly), `split` (the user's share of a shared cost, 0 to 1; empty for a
+    personal row) and `kind` (expense, savings or income) empty to take the table's defaults. Returns a question first:
+    when the user says yes call again with the same arguments and `confirmed` true."""
+    category, amount, section, description, frequency, split, kind = said(category, amount, section, description, frequency, split, kind)
+    rows, found = fin("entries"), fin("sections")
+    known = categories(rows)
+    # An existing name spelled differently is that category, never a second one.
+    category = next((k for k in known if words_of(k) == words_of(category)), category)
+    if section:
+        place = pick(section, found, lambda s: s["heading"], lambda s: s["note"])
+        if not place:
+            raise Refused(f"Não encontro a secção '{section}'. Há: {', '.join(section_names(found))}.")
+    else:
+        # The sections holding this category or, for a new sub-category, its parent.
+        parent = category.split(" > ")[0]
+        homes = {(note_of(r), r["section"]) for r in rows if r["category"] == category} or {
+            (note_of(r), r["section"]) for r in rows if r["category"].split(" > ")[0] == parent}
+        if len(homes) != 1:
+            raise Refused(f"Em que secção fica {category}? Há: {', '.join(section_names(found))}.")
+        [(note, heading)] = homes
+        place = {"note": note, "heading": heading}
     args = [place["note"], f"--under={place['heading']}", f"--category={category}", f"--amount={amount}"]
     for option, value in (("description", description), ("frequency", frequency), ("split", split), ("type", kind)):
         if value:
             args.append(f"--{option}={value}")
     preview = fin("add", *args, "--dry-run")
-    if not confirm(("add", *args), confirmed):
-        return (f"Adiciono {name(preview['added'])}, {per(preview['added'])}, em {place['heading']}? "
-                f"{moves(preview['before'], preview['after'])}.")
+    added = preview["added"]
+    # Keyed on the row the user saw, not on how the model happened to write the amount.
+    if not confirm(("add", place["note"], place["heading"], *(added[k] for k in ("category", "description", "amount", "frequency", "split", "kind"))), confirmed):
+        novelty = ""
+        if category not in known:
+            similar = difflib.get_close_matches(plain(category), [plain(k) for k in known], n=3, cutoff=0.75)
+            names = [k for k in known if plain(k) in similar]
+            novelty = f" Categoria nova: {category}." + (f" Parecidas: {', '.join(names)}." if names else "")
+        return f"Adiciono {name(added)}, {per(added)}, em {place['heading']}?{novelty} {moves(preview['before'], preview['after'])}."
     done = fin("add", *args)
     return f"Adicionado: {name(done['added'])}, {per(done['added'])}. {unallocated(done['after'])}."
 
@@ -244,7 +283,7 @@ def budget_remove(row: str, confirmed: bool = False) -> str:
     [row] = said(row)
     target = find(row)
     preview = fin("remove", target["id"], f"--category={target['category']}", "--dry-run")
-    if not confirm(("remove", target["id"], target["amount"]), confirmed):
+    if not confirm(("remove", target["id"], target["category"], target["amount"]), confirmed):
         return f"Removo {name(target)} ({per(target)})? {moves(preview['before'], preview['after'])}."
     done = fin("remove", target["id"], f"--category={target['category']}", f"--was={target['amount']}")
     return f"Removido: {name(done['removed'])}. {unallocated(done['after'])}."
@@ -258,18 +297,19 @@ def budget_rename_category(category: str, new_name: str, confirmed: bool = False
     category, new_name = said(category, new_name)
     if not new_name:
         raise ToolError("Pass `new_name`.")
-    parts = [r["category"].split(" > ") for r in fin("entries")]
-    names = list(dict.fromkeys(" > ".join(p[:k]) for p in parts for k in range(1, len(p) + 1)))
-    found = pick(category, names, lambda n: n, lambda n: n)
+    found = pick(category, categories(fin("entries")), lambda n: n, lambda n: n)
     if not found:
         raise Refused(f"Não encontro a categoria '{category}'.")
+    if found == new_name:
+        raise Refused(f"A categoria já se chama {found}.")
     preview = fin("rename-category", f"--from={found}", f"--to={new_name}", "--dry-run")
     rows = preview["renamed"]
     # Keyed on the rows the user saw, so a category that gained or lost rows meanwhile is asked about again.
     if not confirm(("rename", found, new_name, tuple(r["id"] for r in rows)), confirmed):
         merge = f" {new_name} já existe: as linhas juntam-se." if preview["merged"] else ""
+        spans = f" Abrange {' e '.join(KINDS[k] for k in preview['kinds'])}." if len(preview["kinds"]) > 1 else ""
         return (f"Renomeio a categoria {found} para {new_name}? Muda {len(rows)} linha(s) em {len(preview['notes'])} "
-                f"nota(s): {', '.join(dict.fromkeys(r['from'] for r in rows))}.{merge}")
+                f"nota(s): {', '.join(dict.fromkeys(r['from'] for r in rows))}.{merge}{spans}")
     fin("rename-category", f"--from={found}", f"--to={new_name}", f"--count={len(rows)}")
     return f"Renomeado: {found} → {new_name}, {len(rows)} linha(s)."
 

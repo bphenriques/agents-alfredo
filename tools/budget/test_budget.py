@@ -58,18 +58,19 @@ def run(coroutine):
 def test_summary(note):
     assert run(b.budget_summary()) == (
         "Orçamento por mês:\n- Rendimento: 2 000,00 €\n- Despesas: 545,00 € (pessoais 30,00 €, partilhadas 515,00 €)\n"
-        "- Poupança: 100,00 €\n- **Por alocar: 1 355,00 €**\n- Transferência para a conta conjunta: 515,00 €")
+        "- Poupança: 100,00 €\n- **Por alocar: 1 355,00 €**\n- Transferência para a conta conjunta: 515,00 €\n"
+        "- Pôr de parte para despesas não mensais: 30,00 €")
     assert run(b.budget_summary("year")).startswith("Orçamento por ano:\n- Rendimento: 24 000,00 €")
 
 
 def test_entries(note):
-    assert run(b.budget_entries("imi")) == "Casa > IMI: 360,00 €/ano · partilhada 50% · ≈ 15,00 €/mês"
-    assert run(b.budget_entries("telemovel")) == "Telemóvel: 20,00 €/mês"
+    assert run(b.budget_entries("imi")) == "Casa > IMI: 360,00 € por ano · partilhada 50% · ≈ 15,00 € por mês"
+    assert run(b.budget_entries("telemovel")) == "Telemóvel: 20,00 € por mês"
     assert run(b.budget_entries("carro")) == "Nada no orçamento com 'carro'."
     assert run(b.budget_entries()) == (
-        "Despesas por mês:\n- Casa: 515,00 € (Renda 500,00 €, IMI 15,00 €)\n- Prendas: 25,00 €\n"
+        "Despesas por mês:\n- Casa: 515,00 €\n- Prendas: 25,00 €\n"
         "- Telemóvel: 20,00 €\n- Reembolso: -15,00 €\nPoupança por mês:\n- Emergência: 100,00 €\nRendimento por mês:\n"
-        "- Salário: 2 000,00 €\nSecções: Rendimento, Casa, 💳 Pessoal, Poupança.")
+        "- Salário: 2 000,00 €\nSecções por mês: Rendimento 2 000,00 €, Casa 515,00 €, 💳 Pessoal 30,00 €, Poupança 100,00 €.")
 
 
 def test_what_if_saves_nothing(note):
@@ -82,7 +83,7 @@ def test_what_if_saves_nothing(note):
 
 
 def test_an_exact_name_wins_and_the_rest_ask_which(note):
-    assert run(b.budget_entries("prendas natal")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"
+    assert run(b.budget_entries("prendas natal")) == "Prendas (Natal): 120,00 € por ano · ≈ 10,00 € por mês"
     assert run(b.budget_update("prendas", "15")).startswith("Altero Prendas de 10,00 € para 15,00 € por mês?")
     assert run(b.budget_remove("aniversarios natal")) == "Não encontro 'aniversarios natal' no orçamento."
     assert run(b.budget_what_if("prenda", "1")) == "'prenda' pode ser: Prendas, Prendas (Natal), Prendas (Aniversários). Qual?"
@@ -90,7 +91,7 @@ def test_an_exact_name_wins_and_the_rest_ask_which(note):
 
 def test_repeated_names_show_their_note(note, tmp_path):
     (tmp_path / "outra.md").write_text(NOTE.split("## 💳 Pessoal")[1].split("## Poupança")[0].replace(" Pessoal", ""))
-    assert run(b.budget_remove("telemovel")) == "'telemovel' pode ser: Telemóvel (orcamento.md), Telemóvel (outra.md). Qual?"
+    assert run(b.budget_remove("telemovel")) == "'telemovel' pode ser: Telemóvel (orcamento.md, 20,00 € por mês), Telemóvel (outra.md, 20,00 € por mês). Qual?"
 
 
 def test_update_asks_then_saves(note):
@@ -116,22 +117,24 @@ def test_a_row_edited_after_the_question_is_asked_again(note):
 
 
 def test_add_finds_the_section_and_asks_then_adds(note):
-    assert run(b.budget_add("pessoal", "Ginásio", "30")) == "Adiciono Ginásio, 30,00 € por mês, em 💳 Pessoal? Por alocar passa de 1 355,00 € para 1 325,00 €."
-    assert run(b.budget_add("pessoal", "Ginásio", "30", confirmed=True)) == "Adicionado: Ginásio, 30,00 € por mês. Por alocar: 1 325,00 €."
+    assert run(b.budget_add("Ginásio", "30", "pessoal")) == (
+        "Adiciono Ginásio, 30,00 € por mês, em 💳 Pessoal? Categoria nova: Ginásio. Por alocar passa de 1 355,00 € para 1 325,00 €.")
+    assert run(b.budget_add("Ginásio", "30", "pessoal", confirmed=True)) == "Adicionado: Ginásio, 30,00 € por mês. Por alocar: 1 325,00 €."
     assert "| Ginásio   |              |     30 |           |" in note.read_text()
-    assert run(b.budget_add("carro", "X", "5")) == "Não encontro a secção 'carro'. Há: Rendimento, Casa, 💳 Pessoal, Poupança."
+    assert run(b.budget_add("X", "5", "carro")) == "Não encontro a secção 'carro'. Há: Rendimento, Casa, 💳 Pessoal, Poupança."
 
 
 def test_values_stay_in_their_cell(note):
     with pytest.raises(b.ToolError, match="cannot contain line breaks"):
-        run(b.budget_add("pessoal", "X", "5", description="a\n\n```js"))
+        run(b.budget_add("X", "5", "pessoal", description="a\n\n```js"))
     assert note.read_text() == NOTE
 
 
 def test_fin_refusals(note):
     with pytest.raises(b.ToolError, match="has no split column"):
-        run(b.budget_add("pessoal", "X", "5", split="0.5"))
-    assert run(b.budget_add("casa", "X", "5", frequency="weekly")) == "Não gravei: a alteração deixaria a tabela com problemas. Vê a nota no Obsidian."
+        run(b.budget_add("X", "5", "pessoal", split="0.5"))
+    assert run(b.budget_add("X", "5", "casa", frequency="weekly")) == (
+        "Não gravei: a nota ficaria com um problema (frequency must be monthly, quarterly or yearly, got 'weekly').")
 
 
 def test_an_unreadable_budget_is_a_reply(note, monkeypatch):
@@ -157,8 +160,8 @@ def test_remove_shows_the_change(note):
 
 
 def test_words_match_the_start_of_words(note):
-    assert run(b.budget_entries("renda")) == "Casa > Renda: 1 000,00 €/mês · partilhada 50% · ≈ 500,00 €/mês"
-    assert run(b.budget_entries("prend natal")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"
+    assert run(b.budget_entries("renda")) == "Casa > Renda: 1 000,00 € por mês · partilhada 50% · ≈ 500,00 € por mês"
+    assert run(b.budget_entries("prend natal")) == "Prendas (Natal): 120,00 € por ano · ≈ 10,00 € por mês"
 
 
 def test_rename_a_row_in_place(note):
@@ -182,7 +185,7 @@ def test_html_escaped_arguments_are_decoded(note):
 
 
 def test_add_takes_the_table_default_without_a_column(note):
-    assert run(b.budget_add("pessoal", "Ginásio", "30", kind="expense")).startswith("Adiciono Ginásio, 30,00 € por mês")
+    assert run(b.budget_add("Ginásio", "30", "pessoal", kind="expense")).startswith("Adiciono Ginásio, 30,00 € por mês")
 
 
 def test_rename_a_category_asks_then_renames_every_row(note):
@@ -205,6 +208,40 @@ def test_rename_a_category_that_changed_meanwhile_is_asked_again(note):
 
 
 def test_words_with_punctuation_match_like_the_names(note):
-    assert run(b.budget_entries("casa > renda")) == "Casa > Renda: 1 000,00 €/mês · partilhada 50% · ≈ 500,00 €/mês"
+    assert run(b.budget_entries("casa > renda")) == "Casa > Renda: 1 000,00 € por mês · partilhada 50% · ≈ 500,00 € por mês"
     assert run(b.budget_update("Casa>Renda", "1100")).startswith("Altero Casa > Renda de 1 000,00 € para 1 100,00 € por mês?")
-    assert run(b.budget_entries("prendas (natal)")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"
+    assert run(b.budget_entries("prendas (natal)")) == "Prendas (Natal): 120,00 € por ano · ≈ 10,00 € por mês"
+
+
+def test_add_takes_the_section_its_category_lives_in(note):
+    assert run(b.budget_add("prendas", "15", description="Páscoa")) == (
+        "Adiciono Prendas (Páscoa), 15,00 € por mês, em 💳 Pessoal? Por alocar passa de 1 355,00 € para 1 340,00 €.")
+    assert run(b.budget_add("Casa > Água", "40")).startswith("Adiciono Casa > Água, 40,00 € por mês, em Casa? Categoria nova: Casa > Água.")
+    assert run(b.budget_add("Ginásio", "30")) == "Em que secção fica Ginásio? Há: Rendimento, Casa, 💳 Pessoal, Poupança."
+
+
+def test_add_names_a_new_category_and_similar_ones(note):
+    assert run(b.budget_add("Telemovel", "5", "pessoal")).startswith("Adiciono Telemóvel, 5,00 € por mês, em 💳 Pessoal? Por alocar")
+    assert run(b.budget_add("Telemóveis", "5", "pessoal")) == (
+        "Adiciono Telemóveis, 5,00 € por mês, em 💳 Pessoal? Categoria nova: Telemóveis. Parecidas: Telemóvel. "
+        "Por alocar passa de 1 355,00 € para 1 350,00 €.")
+
+
+def test_add_confirms_the_row_shown_however_the_amount_is_written(note):
+    run(b.budget_add("Ginásio", "30", "pessoal"))
+    assert run(b.budget_add("Ginásio", "30,00", "pessoal", confirmed=True)).startswith("Adicionado: Ginásio")
+
+
+def test_a_change_to_the_same_value_is_a_reply(note):
+    assert run(b.budget_update("telemovel", "20")) == "Telemóvel já está assim."
+    assert run(b.budget_rename_category("prendas", "Prendas")) == "A categoria já se chama Prendas."
+
+
+def test_rename_names_the_kinds_it_spans(note):
+    note.write_text(NOTE.replace("| Emergência | Emergência  |", "| Casa       | Obras       |"))
+    assert run(b.budget_rename_category("casa", "Habitação")).endswith("Abrange despesas e poupança.")
+
+
+def test_summary_names_categories_spelled_two_ways(note):
+    note.write_text(NOTE.replace("| Reembolso | Seguro       |", "| telemovel | Seguro       |"))
+    assert run(b.budget_summary()).endswith("Categorias escritas de mais de uma forma: Telemóvel / telemovel.")

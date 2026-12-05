@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796430983,
-        "narHash": "sha256-exrsG98GZrKBqCoqoP7vM+wKyu1afagmGtH1ldIKA3g=",
+        "lastModified": 1796459041,
+        "narHash": "sha256-fzM/DN3UWy2eDNvdgkb30jRBdwny/+b9jeh0Rg4JG7E=",
         "owner": "bphenriques",
         "repo": "obsidian-fin-budgeting",
-        "rev": "25c9ab3b7516b6b15a4660af8913839d4032f714",
+        "rev": "68f1b17ea2099c64ffdd13720fcc6f203b443e78",
         "type": "github"
       },
       "original": {
