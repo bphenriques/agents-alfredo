@@ -1,7 +1,8 @@
 # Alfredo's programs, tested on build. Each sits in its own folder, and recipes, language and server are the modules they share.
 { pkgs, lib, facts, fin }:
 let
-  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars budgetRoot;
+  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars budgetRoot
+    paperlessUrl paperlessUser paperlessPasswordFile;
 
   fill = import ./fill.nix { inherit lib; };
   tests = import ./tests.nix { inherit pkgs lib fin; };
@@ -35,7 +36,9 @@ let
   };
   # fin parses, sums and edits the tables; the tool only resolves rows and words the replies.
   budget = program "budget" mcp { fin = lib.getExe fin; inherit budgetRoot; };
+  # Read-only: the login sees only the documents shared with it in Paperless.
+  documents = program "documents" mcp { inherit paperlessUrl paperlessUser paperlessPasswordFile; };
 in
 {
-  inherit cookidoo meals drafts agenda budget;
+  inherit cookidoo meals drafts agenda budget documents;
 }

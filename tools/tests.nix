@@ -6,9 +6,10 @@ let
               collection = "test"; cookidoo = "cookidoo"; meals = "meals"; drafts = "drafts"; modelUrl = "http://model.test";
               model = "test"; rerankModel = "rerank"; speechUrl = "http://speech.test"; ytDlp = "yt-dlp"; curl = "curl"; magick = "magick";
               cook = lib.getExe pkgs.cook-cli; calendarsRoot = "calendars"; defaultCalendar = "personal"; syncCalendars = "true";
-              fin = lib.getExe fin; budgetRoot = "budget"; };
+              fin = lib.getExe fin; budgetRoot = "budget"; paperlessUrl = "http://paperless.test"; paperlessUser = "test";
+              paperlessPasswordFile = "password"; };
   modules = [ "recipes" "language" "server" ];
-  programs = [ "cookidoo" "meals" "drafts" "agenda" "budget" ];
+  programs = [ "cookidoo" "meals" "drafts" "agenda" "budget" "documents" ];
   copy = name: "cp ${pkgs.writeText "${name}.py" (fill name fixture)} ${name}.py";
 in
 pkgs.runCommand "alfredo-tools-tests" {

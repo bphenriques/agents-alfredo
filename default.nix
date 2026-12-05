@@ -4,7 +4,7 @@ let
   inherit (facts) vaultRoot recipesRoot;
 
   tools = import ./tools { inherit pkgs lib facts fin; };
-  inherit (tools) meals drafts agenda budget;
+  inherit (tools) meals drafts agenda budget documents;
 
   # The only skills offered besides the essential `hermes-agent`.
   skills = pkgs.linkFarm "alfredo-skills" {
@@ -14,12 +14,14 @@ let
     recipe-aisle = ./skills/recipe-aisle;
     agenda = ./skills/agenda;
     budget = ./skills/budget;
+    documents = ./skills/documents;
   };
 
   mcpServers = {
     meals = { command = lib.getExe meals; args = [ "serve" ]; };
     agenda = { command = lib.getExe agenda; args = [ "serve" ]; };
     budget = { command = lib.getExe budget; args = [ "serve" ]; };
+    documents = { command = lib.getExe documents; args = [ "serve" ]; };
     # The model and the downloads get 600s each, above hermes' default 300s per call.
     drafts = { command = lib.getExe drafts; args = [ "serve" ]; timeout = 660; };
 
@@ -45,7 +47,7 @@ let
   };
 in
 {
-  inherit (tools) cookidoo meals drafts agenda budget;
+  inherit (tools) cookidoo meals drafts agenda budget documents;
 
   soul = builtins.readFile ./persona/SOUL.md;
   workspace = builtins.replaceStrings [ "@vaultRoot@" ] [ vaultRoot ] (builtins.readFile ./persona/workspace.md);

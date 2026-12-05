@@ -19,6 +19,7 @@
         speechUrl = "http://speech.test"; cookidooCollection = "test";
         calendarsRoot = "/var/lib/calendars"; defaultCalendar = "personal"; syncCalendars = "/bin/true";
         budgetRoot = "/var/lib/vault/finance";
+        paperlessUrl = "https://documents.example.com"; paperlessUser = "assistant"; paperlessPasswordFile = "/run/credentials/paperless-password";
       };
     in
     {
