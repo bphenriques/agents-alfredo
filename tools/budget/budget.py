@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import html
 import json
+import re
 import subprocess
 from datetime import datetime, timedelta
 
@@ -73,8 +74,8 @@ def describe(row):
 
 def fits(words, label):
     """Whether each of the user's words starts a word of `label`: plain substrings would find "renda" in "Prendas"."""
-    names = plain(label).replace(">", " ").replace("(", " ").replace(")", " ").split()
-    return all(any(n.startswith(w) for n in names) for w in plain(words).split())
+    names = re.findall(r"\w+", plain(label))
+    return all(any(n.startswith(w) for n in names) for w in re.findall(r"\w+", plain(words)))
 
 
 def confirm(change, confirmed):

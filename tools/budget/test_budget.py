@@ -202,3 +202,9 @@ def test_rename_a_category_that_changed_meanwhile_is_asked_again(note):
     note.write_text(NOTE.replace("| Reembolso | Seguro       |", "| Prendas   | Páscoa       |     10 |           |\n| Reembolso | Seguro       |"))
     assert run(b.budget_rename_category("prendas", "Presentes", confirmed=True)).startswith("Renomeio a categoria Prendas para Presentes? Muda 4 linha(s)")
     assert "Presentes" not in note.read_text()
+
+
+def test_words_with_punctuation_match_like_the_names(note):
+    assert run(b.budget_entries("casa > renda")) == "Casa > Renda: 1 000,00 €/mês · partilhada 50% · ≈ 500,00 €/mês"
+    assert run(b.budget_update("Casa>Renda", "1100")).startswith("Altero Casa > Renda de 1 000,00 € para 1 100,00 € por mês?")
+    assert run(b.budget_entries("prendas (natal)")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"

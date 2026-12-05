@@ -12,7 +12,7 @@ metadata:
 ## When to Use
 
 The user asks about their budget ("orçamento"): totals, what is left unallocated ("por alocar"), how much they owe
-the joint account ("conta conjunta"), what a row costs, what changing one would do, or to change, add or remove a row.
+the joint account ("conta conjunta"), what a row costs, what changing one would do, to change, add or remove a row, or to rename or merge categories.
 
 Not for one-off payments or records (a loan repayment, what someone paid on a date): budget rows are recurring
 estimates, so those go in the note the user names, with the `vault` tool.
@@ -27,7 +27,7 @@ rows go under ("💳 Despesas Fixas"), never a category: `budget_entries` with n
 `amount` (negative for a refund), a change by some value in `difference` ("+10", "-5"). Never add up amounts,
 convert frequencies or work out totals yourself.
 
-`budget_update`, `budget_add` and `budget_remove` first return a question. Relay it. Only after the user says yes
+`budget_update`, `budget_add`, `budget_remove` and `budget_rename_category` first return a question. Relay it. Only after the user says yes
 ("sim", "confirmo"), call the same tool again with the same arguments and `confirmed` true.
 
 | The user says | Call |
