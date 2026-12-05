@@ -197,8 +197,8 @@ def budget_update(row: str, amount: str = "", difference: str = "", category: st
         price = f"{',' if renamed else ''} de {eur(target['amount'])} para {per(new)}" if priced else ""
         effect = f" {moves(preview['before'], preview['after'])}." if priced else ""
         return f"Altero {name(target)}{renamed}{price}?{effect}"
-    final = ([f"--amount={new['amount']}"] * priced + [f"--to-category={new['category']}"] * bool(category)
-             + [f"--to-description={new['description']}"] * bool(description))
+    final = [f"--amount={new['amount']}"] * priced + [f"--to-category={new['category']}"] * bool(category)
+    final += [f"--to-description={new['description']}"] * bool(description)
     done = fin("set", target["id"], f"--category={target['category']}", *final, f"--was={target['amount']}")
     return f"Alterado: {name(done['set'])}, {per(done['set'])}." + (f" {unallocated(done['after'])}." if priced else "")
 
