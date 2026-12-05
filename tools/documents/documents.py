@@ -19,6 +19,7 @@ TIMEOUT = 30   # seconds; a hung server must not hold the server's lock forever
 FOUND = 10   # documents a search lists
 TEXT = 12000   # characters of a document's text a reply carries
 UNREACHABLE = "Não consigo chegar aos documentos agora. Tenta daqui a pouco."
+REFUSED = "Os documentos recusaram a minha entrada: a palavra-passe tem de ser atualizada."
 
 mcp, tool = server("documents")
 
@@ -35,14 +36,16 @@ def get(path, **query):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
+        if e.code in (401, 403):
+            raise Refused(REFUSED) from None
         raise Refused(UNREACHABLE) from None
     except (OSError, ValueError):
         raise Refused(UNREACHABLE) from None
 
 
 def link(doc):
-    """The document itself, shown inline by Paperless only to someone signed in there."""
-    return f"[{doc['title']}]({URL}/api/documents/{doc['id']}/preview/)"
+    """The file as uploaded, shown inline by Paperless only to someone signed in there."""
+    return f"[{doc['title']}]({URL}/api/documents/{doc['id']}/preview/?original=true)"
 
 
 def line(doc):

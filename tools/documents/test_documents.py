@@ -44,7 +44,7 @@ def run(coroutine):
 
 
 def test_find_lists_matches_with_their_numbers(paperless):
-    assert run(d.find_documents("fatura")) == "Documentos com 'fatura':\n- [7] [Fatura luz março](http://paperless.test/api/documents/7/preview/) (qui 05/03)"
+    assert run(d.find_documents("fatura")) == "Documentos com 'fatura':\n- [7] [Fatura luz março](http://paperless.test/api/documents/7/preview/?original=true) (qui 05/03)"
 
 
 def test_find_sends_basic_auth_and_only_the_fields_it_shows(paperless):
@@ -66,7 +66,7 @@ def test_find_counts_what_it_left_out(paperless, monkeypatch):
 
 def test_read_frames_the_text_as_the_document(paperless):
     assert run(d.read_document(9)) == (
-        "[Seguro casa](http://paperless.test/api/documents/9/preview/) (ter 20/01)\n<documento>\nApólice 123. Validade até 2027-01-20.\n</documento>")
+        "[Seguro casa](http://paperless.test/api/documents/9/preview/?original=true) (ter 20/01)\n<documento>\nApólice 123. Validade até 2027-01-20.\n</documento>")
 
 
 def test_read_cuts_long_text(paperless, monkeypatch):
@@ -83,3 +83,11 @@ def test_unreachable_server_is_a_reply(paperless, monkeypatch):
         raise urllib.error.URLError("refused")
     monkeypatch.setattr(d.urllib.request, "urlopen", down)
     assert run(d.find_documents("fatura")) == d.UNREACHABLE
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_rejected_login_is_not_an_outage(paperless, monkeypatch, code):
+    def refused(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, code, "Unauthorized", {}, None)
+    monkeypatch.setattr(d.urllib.request, "urlopen", refused)
+    assert run(d.find_documents("fatura")) == d.REFUSED
