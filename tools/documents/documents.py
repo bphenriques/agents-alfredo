@@ -41,8 +41,8 @@ def get(path, **query):
 
 
 def link(doc):
-    """The document's page in Paperless, which opens only for someone signed in there."""
-    return f"[{doc['title']}]({URL}/documents/{doc['id']}/details)"
+    """The document itself, shown inline by Paperless only to someone signed in there."""
+    return f"[{doc['title']}]({URL}/api/documents/{doc['id']}/preview/)"
 
 
 def line(doc):
