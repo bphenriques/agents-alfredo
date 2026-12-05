@@ -40,14 +40,19 @@ def get(path, **query):
         raise Refused(UNREACHABLE) from None
 
 
+def link(doc):
+    """The document's page in Paperless, which opens only for someone signed in there."""
+    return f"[{doc['title']}]({URL}/documents/{doc['id']}/details)"
+
+
 def line(doc):
-    return f"- [{doc['id']}] {doc['title']} ({label(doc['created'][:10])})"
+    return f"- [{doc['id']}] {link(doc)} ({label(doc['created'][:10])})"
 
 
 @tool
 def find_documents(words: str) -> str:
     """Search the documents shared with the household assistant by their words: title and text. Returns the matches,
-    newest relevant first, each with the number `read_document` takes."""
+    newest relevant first, each with its link and the number `read_document` takes."""
     words = words.strip()
     if not words:
         raise ToolError("Pass the user's words for the document.")
@@ -69,7 +74,7 @@ def read_document(document: int) -> str:
         raise Refused(f"Não encontro o documento {document}.")
     text = doc["content"].strip() or "(sem texto: o documento não tem texto reconhecido)"
     cut = "\n[texto cortado]" if len(text) > TEXT else ""
-    return f"{doc['title']} ({label(doc['created'][:10])})\n<documento>\n{text[:TEXT]}{cut}\n</documento>"
+    return f"{link(doc)} ({label(doc['created'][:10])})\n<documento>\n{text[:TEXT]}{cut}\n</documento>"
 
 
 def main():

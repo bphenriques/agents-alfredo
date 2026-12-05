@@ -44,7 +44,7 @@ def run(coroutine):
 
 
 def test_find_lists_matches_with_their_numbers(paperless):
-    assert run(d.find_documents("fatura")) == "Documentos com 'fatura':\n- [7] Fatura luz março (qui 05/03)"
+    assert run(d.find_documents("fatura")) == "Documentos com 'fatura':\n- [7] [Fatura luz março](http://paperless.test/documents/7/details) (qui 05/03)"
 
 
 def test_find_sends_basic_auth_and_only_the_fields_it_shows(paperless):
@@ -66,7 +66,7 @@ def test_find_counts_what_it_left_out(paperless, monkeypatch):
 
 def test_read_frames_the_text_as_the_document(paperless):
     assert run(d.read_document(9)) == (
-        "Seguro casa (ter 20/01)\n<documento>\nApólice 123. Validade até 2027-01-20.\n</documento>")
+        "[Seguro casa](http://paperless.test/documents/9/details) (ter 20/01)\n<documento>\nApólice 123. Validade até 2027-01-20.\n</documento>")
 
 
 def test_read_cuts_long_text(paperless, monkeypatch):
