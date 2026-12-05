@@ -57,9 +57,9 @@ def run(coroutine):
 
 def test_summary(note):
     assert run(b.budget_summary()) == (
-        "Por mês: rendimento 2 000,00 €, despesas 545,00 € (pessoais 30,00 €, partilhadas 515,00 €), "
-        "poupança 100,00 €, por alocar 1 355,00 €.\nTransferência para a conta conjunta: 515,00 €/mês.")
-    assert "Por ano: rendimento 24 000,00 €" in run(b.budget_summary("year"))
+        "Orçamento por mês:\n- Rendimento: 2 000,00 €\n- Despesas: 545,00 € (pessoais 30,00 €, partilhadas 515,00 €)\n"
+        "- Poupança: 100,00 €\n- **Por alocar: 1 355,00 €**\n- Transferência para a conta conjunta: 515,00 €")
+    assert run(b.budget_summary("year")).startswith("Orçamento por ano:\n- Rendimento: 24 000,00 €")
 
 
 def test_entries(note):
@@ -71,8 +71,8 @@ def test_entries(note):
 
 def test_what_if_saves_nothing(note):
     assert run(b.budget_what_if("telemóvel", difference="+5")) == (
-        "Se Telemóvel passar de 20,00 €/mês para 25,00 €/mês: por alocar 1 355,00 € → 1 350,00 €/mês, "
-        "transferência conjunta 515,00 € → 515,00 €/mês. Nada foi gravado.")
+        "Se Telemóvel passar de 20,00 € por mês para 25,00 € por mês: por alocar passa de 1 355,00 € para 1 350,00 €. "
+        "Nada foi gravado.")
     with pytest.raises(b.ToolError, match="either `amount`"):
         run(b.budget_what_if("telemóvel", amount="5", difference="+5"))
     assert note.read_text() == NOTE
@@ -80,7 +80,7 @@ def test_what_if_saves_nothing(note):
 
 def test_an_exact_name_wins_and_the_rest_ask_which(note):
     assert run(b.budget_entries("prendas natal")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"
-    assert run(b.budget_update("prendas", "15")).startswith("Altero Prendas de 10,00 €/mês para 15,00 €/mês?")
+    assert run(b.budget_update("prendas", "15")).startswith("Altero Prendas de 10,00 € para 15,00 € por mês?")
     assert run(b.budget_remove("aniversarios natal")) == "Não encontro 'aniversarios natal' no orçamento."
     assert run(b.budget_what_if("prenda", "1")) == "'prenda' pode ser: Prendas, Prendas (Natal), Prendas (Aniversários). Qual?"
 
@@ -93,28 +93,28 @@ def test_repeated_names_show_their_note(note, tmp_path):
 def test_update_asks_then_saves(note):
     assert run(b.budget_update("natal", "130", confirmed=True)).startswith("Altero")   # a "yes" nobody was asked
     assert note.read_text() == NOTE
-    assert run(b.budget_update("natal", "130")) == "Altero Prendas (Natal) de 120,00 €/ano para 130,00 €/ano? Por alocar: 1 354,17 €/mês depois."
-    assert run(b.budget_update("natal", "130", confirmed=True)) == "Alterado: Prendas (Natal), 130,00 €/ano. Por alocar: 1 354,17 €/mês."
+    assert run(b.budget_update("natal", "130")) == "Altero Prendas (Natal) de 120,00 € para 130,00 € por ano? Por alocar passa de 1 355,00 € para 1 354,17 €."
+    assert run(b.budget_update("natal", "130", confirmed=True)) == "Alterado: Prendas (Natal), 130,00 € por ano. Por alocar: 1 354,17 €."
     assert "| Prendas   | Natal        |    130 | yearly    |" in note.read_text()
 
 
 def test_negative_amounts_and_differences_save(note):
     run(b.budget_update("reembolso", "-20"))
-    assert run(b.budget_update("reembolso", "-20", confirmed=True)).startswith("Alterado: Reembolso (Seguro), -20,00 €/mês.")
+    assert run(b.budget_update("reembolso", "-20", confirmed=True)).startswith("Alterado: Reembolso (Seguro), -20,00 € por mês.")
     run(b.budget_update("telemovel", difference="-5"))
-    assert run(b.budget_update("telemovel", difference="-5", confirmed=True)).startswith("Alterado: Telemóvel, 15,00 €/mês.")
+    assert run(b.budget_update("telemovel", difference="-5", confirmed=True)).startswith("Alterado: Telemóvel, 15,00 € por mês.")
 
 
 def test_a_row_edited_after_the_question_is_asked_again(note):
     run(b.budget_update("telemovel", difference="+5"))   # asks 20 → 25
     note.write_text(NOTE.replace("| Telemóvel | Telemóvel    |     20 |", "| Telemóvel | Telemóvel    |     30 |"))
-    assert run(b.budget_update("telemovel", difference="+5", confirmed=True)).startswith("Altero Telemóvel de 30,00 €/mês para 35,00 €/mês?")
+    assert run(b.budget_update("telemovel", difference="+5", confirmed=True)).startswith("Altero Telemóvel de 30,00 € para 35,00 € por mês?")
     assert "|     30 |" in note.read_text()
 
 
 def test_add_finds_the_section_and_asks_then_adds(note):
-    assert run(b.budget_add("pessoal", "Ginásio", "30")) == "Adiciono Ginásio, 30,00 €/mês, em 💳 Pessoal? Por alocar: 1 325,00 €/mês depois."
-    assert run(b.budget_add("pessoal", "Ginásio", "30", confirmed=True)) == "Adicionado: Ginásio, 30,00 €/mês. Por alocar: 1 325,00 €/mês."
+    assert run(b.budget_add("pessoal", "Ginásio", "30")) == "Adiciono Ginásio, 30,00 € por mês, em 💳 Pessoal? Por alocar passa de 1 355,00 € para 1 325,00 €."
+    assert run(b.budget_add("pessoal", "Ginásio", "30", confirmed=True)) == "Adicionado: Ginásio, 30,00 € por mês. Por alocar: 1 325,00 €."
     assert "| Ginásio   |              |     30 |           |" in note.read_text()
     assert run(b.budget_add("carro", "X", "5")) == "Não encontro a secção 'carro'. Há: Rendimento, Casa, 💳 Pessoal, Poupança."
 
@@ -141,3 +141,18 @@ def test_an_unreadable_budget_is_a_reply(note, monkeypatch):
         raise subprocess.TimeoutExpired("fin", b.TIMEOUT)
     monkeypatch.setattr(b.subprocess, "run", hang)
     assert run(b.budget_entries("x")) == b.UNREADABLE
+
+
+def test_what_if_names_a_changed_transfer(note):
+    assert run(b.budget_what_if("renda", difference="+100")) == (
+        "Se Casa > Renda passar de 1 000,00 € por mês para 1 100,00 € por mês: por alocar passa de 1 355,00 € para "
+        "1 305,00 €, e a transferência conjunta de 515,00 € para 565,00 €. Nada foi gravado.")
+
+
+def test_remove_shows_the_change(note):
+    assert run(b.budget_remove("telemovel")) == "Removo Telemóvel (20,00 € por mês)? Por alocar passa de 1 355,00 € para 1 375,00 €."
+
+
+def test_words_match_the_start_of_words(note):
+    assert run(b.budget_entries("renda")) == "Casa > Renda: 1 000,00 €/mês · partilhada 50% · ≈ 500,00 €/mês"
+    assert run(b.budget_entries("prend natal")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"

@@ -1,7 +1,7 @@
 ---
 name: budget
 description: Read and change the household budget kept in the vault's budget notes.
-version: 1.1.0
+version: 1.2.0
 metadata:
   hermes:
     category: productivity
@@ -13,6 +13,9 @@ metadata:
 
 The user asks about their budget ("orçamento"): totals, what is left unallocated ("por alocar"), how much they owe
 the joint account ("conta conjunta"), what a row costs, what changing one would do, or to change, add or remove a row.
+
+Not for one-off payments or records (a loan repayment, what someone paid on a date): budget rows are recurring
+estimates, so those go in the note the user names, with the `vault` tool.
 
 ## Procedure
 

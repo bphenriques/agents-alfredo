@@ -6,7 +6,7 @@ import json
 import subprocess
 from datetime import datetime, timedelta
 
-from language import matches, plain
+from language import plain
 from mcp.server.mcpserver.exceptions import ToolError
 from server import Refused, server
 
@@ -53,12 +53,22 @@ def cost(row):
     return f"{eur(row['amount'])}/{PER[row['frequency']]}"
 
 
+def per(row):
+    return f"{eur(row['amount'])} por {PER[row['frequency']]}"
+
+
 def describe(row):
     """A row with its cost, its share when split, and what it comes to a month when that differs."""
     shared = row["split"] is not None
     extra = [f"partilhada {row['split']:.0%}" if shared else "",
              f"≈ {eur(row['monthly'])}/mês" if row["frequency"] != "monthly" or shared else ""]
     return " · ".join([f"{name(row)}: {cost(row)}", *filter(None, extra)])
+
+
+def fits(words, label):
+    """Whether each of the user's words starts a word of `label`: plain substrings would find "renda" in "Prendas"."""
+    names = plain(label).replace(">", " ").replace("(", " ").replace(")", " ").split()
+    return all(any(n.startswith(w) for n in names) for w in plain(words).split())
 
 
 def confirm(change, confirmed):
@@ -77,7 +87,7 @@ def pick(words, items, label, where):
     if not words.strip():
         raise ToolError("Pass the user's words for it.")
     exact = [i for i in items if plain(label(i)) == plain(words)]
-    hits = exact or [i for i in items if matches(words, label(i))]
+    hits = exact or [i for i in items if fits(words, label(i))]
     if len(hits) == 1:
         return hits[0]
     if not hits:
@@ -102,7 +112,11 @@ def change_of(amount, difference):
 
 
 def unallocated(totals):
-    return f"Por alocar: {eur(totals['unallocated'])}/mês"
+    return f"Por alocar: {eur(totals['unallocated'])}"
+
+
+def moves(before, after):
+    return f"Por alocar passa de {eur(before['unallocated'])} para {eur(after['unallocated'])}"
 
 
 @tool
@@ -112,11 +126,14 @@ def budget_summary(period: str = "month") -> str:
     if period not in ("month", "year"):
         raise ToolError('period must be "month" or "year"')
     data = fin("summary")
-    t, per = data[period], "mês" if period == "month" else "ano"
+    t = data[period]
     lines = [
-        f"Por {per}: rendimento {eur(t['income'])}, despesas {eur(t['expense'])} (pessoais {eur(t['personal'])}, "
-        f"partilhadas {eur(t['shared'])}), poupança {eur(t['savings'])}, por alocar {eur(t['unallocated'])}.",
-        f"Transferência para a conta conjunta: {eur(t['sharedTransfer'])}/{per}.",
+        f"Orçamento por {'mês' if period == 'month' else 'ano'}:",
+        f"- Rendimento: {eur(t['income'])}",
+        f"- Despesas: {eur(t['expense'])} (pessoais {eur(t['personal'])}, partilhadas {eur(t['shared'])})",
+        f"- Poupança: {eur(t['savings'])}",
+        f"- **Por alocar: {eur(t['unallocated'])}**",
+        f"- Transferência para a conta conjunta: {eur(t['sharedTransfer'])}",
     ]
     if data["problems"]:
         lines.append(f"{len(data['problems'])} linha(s) com problemas ficam de fora: corrige no Obsidian.")
@@ -130,7 +147,7 @@ def budget_entries(query: str = "") -> str:
     rows = fin("entries")
     if not query.strip():
         return "Categorias: " + ", ".join(dict.fromkeys(r["category"].split(" > ")[0] for r in rows)) + "."
-    hits = [r for r in rows if matches(query, f"{r['category']} {r['description']}")]
+    hits = [r for r in rows if fits(query, f"{r['category']} {r['description']}")]
     return "\n".join(map(describe, hits)) or f"Nada no orçamento com '{query}'."
 
 
@@ -141,9 +158,10 @@ def budget_what_if(row: str, amount: str = "", difference: str = "") -> str:
     target = find(row)
     preview = fin("set", target["id"], f"--category={target['category']}", change_of(amount, difference), "--dry-run")
     before, after = preview["before"], preview["after"]
-    return (f"Se {name(target)} passar de {cost(target)} para {cost(preview['set'])}: "
-            f"por alocar {eur(before['unallocated'])} → {eur(after['unallocated'])}/mês, "
-            f"transferência conjunta {eur(before['sharedTransfer'])} → {eur(after['sharedTransfer'])}/mês. Nada foi gravado.")
+    transfer = "" if before["sharedTransfer"] == after["sharedTransfer"] else (
+        f", e a transferência conjunta de {eur(before['sharedTransfer'])} para {eur(after['sharedTransfer'])}")
+    return (f"Se {name(target)} passar de {per(target)} para {per(preview['set'])}: "
+            f"por alocar passa de {eur(before['unallocated'])} para {eur(after['unallocated'])}{transfer}. Nada foi gravado.")
 
 
 @tool
@@ -156,9 +174,10 @@ def budget_update(row: str, amount: str = "", difference: str = "", confirmed: b
     new = preview["set"]["amount"]
     # Keyed on the amounts the user saw, so a relative change is never applied twice or to a row edited meanwhile.
     if not confirm(("update", target["id"], target["amount"], new), confirmed):
-        return f"Altero {name(target)} de {cost(target)} para {cost(preview['set'])}? {unallocated(preview['after'])} depois."
+        return (f"Altero {name(target)} de {eur(target['amount'])} para {per(preview['set'])}? "
+                f"{moves(preview['before'], preview['after'])}.")
     done = fin("set", target["id"], f"--category={target['category']}", f"--amount={new}", f"--was={target['amount']}")
-    return f"Alterado: {name(done['set'])}, {cost(done['set'])}. {unallocated(done['after'])}."
+    return f"Alterado: {name(done['set'])}, {per(done['set'])}. {unallocated(done['after'])}."
 
 
 @tool
@@ -177,9 +196,10 @@ def budget_add(section: str, category: str, amount: str, description: str = "", 
             args.append(f"--{option}={value}")
     preview = fin("add", *args, "--dry-run")
     if not confirm(("add", *args), confirmed):
-        return f"Adiciono {name(preview['added'])}, {cost(preview['added'])}, em {place['heading']}? {unallocated(preview['after'])} depois."
+        return (f"Adiciono {name(preview['added'])}, {per(preview['added'])}, em {place['heading']}? "
+                f"{moves(preview['before'], preview['after'])}.")
     done = fin("add", *args)
-    return f"Adicionado: {name(done['added'])}, {cost(done['added'])}. {unallocated(done['after'])}."
+    return f"Adicionado: {name(done['added'])}, {per(done['added'])}. {unallocated(done['after'])}."
 
 
 @tool
@@ -189,7 +209,7 @@ def budget_remove(row: str, confirmed: bool = False) -> str:
     target = find(row)
     preview = fin("remove", target["id"], f"--category={target['category']}", "--dry-run")
     if not confirm(("remove", target["id"], target["amount"]), confirmed):
-        return f"Removo {name(target)} ({cost(target)})? {unallocated(preview['after'])} depois."
+        return f"Removo {name(target)} ({per(target)})? {moves(preview['before'], preview['after'])}."
     done = fin("remove", target["id"], f"--category={target['category']}", f"--was={target['amount']}")
     return f"Removido: {name(done['removed'])}. {unallocated(done['after'])}."
 
