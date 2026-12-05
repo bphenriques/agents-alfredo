@@ -66,8 +66,10 @@ def test_entries(note):
     assert run(b.budget_entries("imi")) == "Casa > IMI: 360,00 €/ano · partilhada 50% · ≈ 15,00 €/mês"
     assert run(b.budget_entries("telemovel")) == "Telemóvel: 20,00 €/mês"
     assert run(b.budget_entries("carro")) == "Nada no orçamento com 'carro'."
-    assert run(b.budget_entries()) == ("Categorias: Salário, Casa, Telemóvel, Prendas, Reembolso, Emergência.\n"
-                                       "Secções: Rendimento, Casa, 💳 Pessoal, Poupança.")
+    assert run(b.budget_entries()) == (
+        "Despesas por mês:\n- Casa: 515,00 € (Renda 500,00 €, IMI 15,00 €)\n- Prendas: 25,00 €\n"
+        "- Telemóvel: 20,00 €\n- Reembolso: -15,00 €\nPoupança por mês:\n- Emergência: 100,00 €\nRendimento por mês:\n"
+        "- Salário: 2 000,00 €\nSecções: Rendimento, Casa, 💳 Pessoal, Poupança.")
 
 
 def test_what_if_saves_nothing(note):
@@ -181,3 +183,22 @@ def test_html_escaped_arguments_are_decoded(note):
 
 def test_add_takes_the_table_default_without_a_column(note):
     assert run(b.budget_add("pessoal", "Ginásio", "30", kind="expense")).startswith("Adiciono Ginásio, 30,00 € por mês")
+
+
+def test_rename_a_category_asks_then_renames_every_row(note):
+    assert run(b.budget_rename_category("prendas", "Presentes")) == "Renomeio a categoria Prendas para Presentes? Muda 3 linha(s) em 1 nota(s): Prendas."
+    assert run(b.budget_rename_category("prendas", "Presentes", confirmed=True)) == "Renomeado: Prendas → Presentes, 3 linha(s)."
+    assert note.read_text().count("| Presentes ") == 3 and "Prendas" not in note.read_text()
+
+
+def test_rename_a_sub_category_or_merge(note):
+    assert run(b.budget_rename_category("casa renda", "Casa > Aluguer")).startswith("Renomeio a categoria Casa > Renda para Casa > Aluguer? Muda 1 linha(s)")
+    assert run(b.budget_rename_category("reembolso", "Telemóvel")).endswith("Telemóvel já existe: as linhas juntam-se.")
+    assert run(b.budget_rename_category("carro", "X")) == "Não encontro a categoria 'carro'."
+
+
+def test_rename_a_category_that_changed_meanwhile_is_asked_again(note):
+    run(b.budget_rename_category("prendas", "Presentes"))
+    note.write_text(NOTE.replace("| Reembolso | Seguro       |", "| Prendas   | Páscoa       |     10 |           |\n| Reembolso | Seguro       |"))
+    assert run(b.budget_rename_category("prendas", "Presentes", confirmed=True)).startswith("Renomeio a categoria Prendas para Presentes? Muda 4 linha(s)")
+    assert "Presentes" not in note.read_text()

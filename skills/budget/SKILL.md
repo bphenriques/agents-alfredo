@@ -1,7 +1,7 @@
 ---
 name: budget
 description: Read and change the household budget kept in the vault's budget notes.
-version: 1.3.0
+version: 1.4.0
 metadata:
   hermes:
     category: productivity
@@ -38,5 +38,7 @@ convert frequencies or work out totals yourself.
 | what if a row changed, can I afford something | `budget_what_if` with the row and `amount` or `difference` |
 | a row now costs something else | `budget_update` with `amount` or `difference` |
 | rename a row, change its category or description: "muda Tools para Carro > Via Verde" | `budget_update` with `category` or `description` |
+| rename a whole category or merge two: "renomeia Carro para Automóvel", "junta X com Y" | `budget_rename_category` |
+| what categories are there, how much goes to each | `budget_entries` with no words |
 | a new recurring cost or saving | `budget_add` with the section they named; its reply lists the sections when it needs one |
 | a row is gone, cancelled | `budget_remove` |

@@ -117,6 +117,11 @@ def change_of(amount, difference):
     return [f"--amount={amount}"] if amount else [f"--by={difference}"] if difference else []
 
 
+def category_line(group):
+    subs = ", ".join(f"{i['name']} {eur(i['amount'])}" for i in group["items"] if i["name"])
+    return f"- {group['name']}: {eur(group['amount'])}" + (f" ({subs})" if subs else "")
+
+
 def unallocated(totals):
     return f"Por alocar: {eur(totals['unallocated'])}"
 
@@ -149,13 +154,16 @@ def budget_summary(period: str = "month") -> str:
 @tool
 def budget_entries(query: str = "") -> str:
     """Budget rows matching the user's words (a category, a description), with amount, frequency and split. Empty
-    lists the categories, and the sections (note headings) rows go under."""
+    lists the categories with their monthly totals, and the sections (note headings) rows go under."""
     [query] = said(query)
-    rows = fin("entries")
     if not query:
-        categories = ", ".join(dict.fromkeys(r["category"].split(" > ")[0] for r in rows))
-        return f"Categorias: {categories}.\nSecções: {', '.join(s['heading'] for s in fin('sections'))}."
-    hits = [r for r in rows if fits(query, f"{r['category']} {r['description']}")]
+        kinds = fin("categories")
+        lines = []
+        for kind, title in (("expense", "Despesas"), ("savings", "Poupança"), ("income", "Rendimento")):
+            if kinds[kind]:
+                lines += [f"{title} por mês:", *map(category_line, kinds[kind])]
+        return "\n".join([*lines, f"Secções: {', '.join(s['heading'] for s in fin('sections'))}."])
+    hits = [r for r in fin("entries") if fits(query, f"{r['category']} {r['description']}")]
     return "\n".join(map(describe, hits)) or f"Nada no orçamento com '{query}'."
 
 
@@ -239,6 +247,30 @@ def budget_remove(row: str, confirmed: bool = False) -> str:
         return f"Removo {name(target)} ({per(target)})? {moves(preview['before'], preview['after'])}."
     done = fin("remove", target["id"], f"--category={target['category']}", f"--was={target['amount']}")
     return f"Removido: {name(done['removed'])}. {unallocated(done['after'])}."
+
+
+@tool
+def budget_rename_category(category: str, new_name: str, confirmed: bool = False) -> str:
+    """Rename a category and everything under it, in every budget note: "Carro" to "Automóvel" also renames
+    "Carro > Seguro". Naming a category that exists merges the two. Returns a question first: when the user says yes
+    call again with the same arguments and `confirmed` true."""
+    category, new_name = said(category, new_name)
+    if not new_name:
+        raise ToolError("Pass `new_name`.")
+    parts = [r["category"].split(" > ") for r in fin("entries")]
+    names = list(dict.fromkeys(" > ".join(p[:k]) for p in parts for k in range(1, len(p) + 1)))
+    found = pick(category, names, lambda n: n, lambda n: n)
+    if not found:
+        raise Refused(f"Não encontro a categoria '{category}'.")
+    preview = fin("rename-category", f"--from={found}", f"--to={new_name}", "--dry-run")
+    rows = preview["renamed"]
+    # Keyed on the rows the user saw, so a category that gained or lost rows meanwhile is asked about again.
+    if not confirm(("rename", found, new_name, tuple(r["id"] for r in rows)), confirmed):
+        merge = f" {new_name} já existe: as linhas juntam-se." if preview["merged"] else ""
+        return (f"Renomeio a categoria {found} para {new_name}? Muda {len(rows)} linha(s) em {len(preview['notes'])} "
+                f"nota(s): {', '.join(dict.fromkeys(r['from'] for r in rows))}.{merge}")
+    fin("rename-category", f"--from={found}", f"--to={new_name}", f"--count={len(rows)}")
+    return f"Renomeado: {found} → {new_name}, {len(rows)} linha(s)."
 
 
 def main():
