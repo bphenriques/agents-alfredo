@@ -8,19 +8,20 @@ import json
 import re
 import subprocess
 from datetime import datetime, timedelta
+from typing import Literal
 
 from language import plain
 from mcp.server.mcpserver.exceptions import ToolError
 from server import Refused, server
 
 FIN = "@fin@"
-ROOT = "@budgetRoot@"   # the vault folder holding the budget notes
+ROOT = "@budgetRoot@"
 CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
 TIMEOUT = 30   # seconds; the vault is a network mount, and a hung one must not hold the server's lock forever
 PER = {"monthly": "mês", "quarterly": "trimestre", "yearly": "ano"}
 KINDS = {"expense": "despesas", "savings": "poupança", "income": "rendimento"}
 UNREADABLE = "Não consigo ler o orçamento agora. Tenta daqui a pouco."
-PROBLEMS, CHANGED = 3, 4   # fin's exit codes for a change that would add a problem, and for a guard that tripped
+PROBLEMS = 3   # fin's exit code for a change that would add a problem
 
 mcp, tool = server("budget")
 asked = {}   # each change awaiting confirmation, and when it was asked
@@ -35,8 +36,6 @@ def fin(command, *args):
     if run.returncode == PROBLEMS:
         reasons = [line.split(": ", 1)[-1] for line in run.stderr.strip().splitlines()[1:]]
         raise Refused(f"Não gravei: a nota ficaria com um problema ({'; '.join(reasons)}).")
-    if run.returncode == CHANGED:
-        raise Refused("Isso mudou entretanto. Pergunta-me outra vez.")
     if run.returncode == 2:
         raise ToolError(run.stderr.strip())
     if run.returncode:
@@ -75,6 +74,10 @@ def describe(row):
     return " · ".join([f"{name(row)}: {per(row)}", *filter(None, extra)])
 
 
+def words_of(text):
+    return re.findall(r"\w+", plain(text))
+
+
 def fits(words, label):
     """Whether each of the user's words starts a word of `label`: plain substrings would find "renda" in "Prendas"."""
     names = words_of(label)
@@ -91,7 +94,7 @@ def confirm(change, confirmed):
     return False
 
 
-def pick(words, items, label, where):
+def pick(words, items, label, where=lambda i: i):
     """The one item the user's words name: an exact name wins over partial matches. Several left is a question back,
     with `where` beside names that repeat."""
     if not words.strip():
@@ -107,15 +110,11 @@ def pick(words, items, label, where):
     raise Refused(f"'{words}' pode ser: {', '.join(options)}. Qual?")
 
 
-def find(row, rows=None):
-    found = pick(row, rows or fin("entries"), name, lambda r: f"{note_of(r)}, {per(r)}")
+def find(row):
+    found = pick(row, fin("entries"), name, lambda r: f"{note_of(r)}, {per(r)}")
     if not found:
         raise Refused(f"Não encontro '{row}' no orçamento.")
     return found
-
-
-def words_of(text):
-    return re.findall(r"\w+", plain(text))
 
 
 def categories(rows):
@@ -131,7 +130,7 @@ def change_of(amount, difference):
 
 
 def section_names(found):
-    return [f"{s['heading']} ({s['note']})" if [o["heading"] for o in found].count(s["heading"]) > 1 else s["heading"] for s in found]
+    return [f"{s['section']} ({s['note']})" if [o["section"] for o in found].count(s["section"]) > 1 else s["section"] for s in found]
 
 
 def unallocated(totals):
@@ -143,11 +142,9 @@ def moves(before, after, lead="Por alocar"):
 
 
 @tool
-def budget_summary(period: str = "month") -> str:
+def budget_summary(period: Literal["month", "year"] = "month") -> str:
     """The budget's totals: income, expenses (personal and shared), savings, what is left unallocated, the transfer the
-    user owes the joint account, and what non-monthly bills come to. `period` is "month" or "year"."""
-    if period not in ("month", "year"):
-        raise ToolError('period must be "month" or "year"')
+    user owes the joint account, and what non-monthly bills come to."""
     data = fin("summary")
     t = data[period]
     lines = [
@@ -206,8 +203,7 @@ def budget_update(row: str, amount: str = "", difference: str = "", category: st
                   confirmed: bool = False) -> str:
     """Change one row: its amount, its category, its description, or several at once. `row` is the user's words for
     it. Pass `amount` (the new amount, negative for a refund) or `difference` ("+5", "-20"), and a new `category`
-    ("Carro > Via Verde") or `description` to rename it. Returns a question first: when the user says yes call again
-    with the same arguments and `confirmed` true."""
+    ("Carro > Via Verde") or `description` to rename it. Asks first: repeat with `confirmed` true once the user agrees."""
     row, amount, difference, category, description = said(row, amount, difference, category, description)
     if not (amount or difference or category or description):
         raise ToolError("Pass what changes: `amount`, `difference`, `category` or `description`.")
@@ -228,25 +224,25 @@ def budget_update(row: str, amount: str = "", difference: str = "", category: st
         return f"Altero {name(target)}{renamed}{price}?{effect}"
     final = [f"--amount={new['amount']}"] * priced + [f"--to-category={new['category']}"] * bool(category)
     final += [f"--to-description={new['description']}"] * bool(description)
-    done = fin("set", target["id"], f"--category={target['category']}", *final, f"--was={target['amount']}")
+    done = fin("set", target["id"], f"--category={target['category']}", *final)
     return f"Alterado: {name(done['set'])}, {per(done['set'])}." + (f" {unallocated(done['after'])}." if priced else "")
 
 
 @tool
-def budget_add(category: str, amount: str, section: str = "", description: str = "", frequency: str = "",
-               split: str = "", kind: str = "", confirmed: bool = False) -> str:
+def budget_add(category: str, amount: str, section: str = "", description: str = "",
+               frequency: Literal["", "monthly", "quarterly", "yearly"] = "", split: str = "",
+               kind: Literal["", "expense", "savings", "income"] = "", confirmed: bool = False) -> str:
     """Add a recurring row. `category` may have a parent: "Carro > Via Verde". `section` is a note heading such as
-    "💳 Despesas Fixas", never a category; leave it empty when the category already lives in one section. Leave
-    `frequency` (monthly, quarterly or yearly), `split` (the user's share of a shared cost, 0 to 1; empty for a
-    personal row) and `kind` (expense, savings or income) empty to take the table's defaults. Returns a question first:
-    when the user says yes call again with the same arguments and `confirmed` true."""
+    "💳 Despesas Fixas", never a category; leave it empty unless the user named one. Leave `frequency`, `split` (the
+    user's share of a shared cost, 0 to 1) and `kind` empty to take the table's defaults. Asks first: repeat with
+    `confirmed` true once the user agrees."""
     category, amount, section, description, frequency, split, kind = said(category, amount, section, description, frequency, split, kind)
     rows, found = fin("entries"), fin("sections")
     known = categories(rows)
     # An existing name spelled differently is that category, never a second one.
     category = next((k for k in known if words_of(k) == words_of(category)), category)
     if section:
-        place = pick(section, found, lambda s: s["heading"], lambda s: s["note"])
+        place = pick(section, found, lambda s: s["section"], lambda s: s["note"])
         if not place:
             raise Refused(f"Não encontro a secção '{section}'. Há: {', '.join(section_names(found))}.")
     else:
@@ -256,48 +252,47 @@ def budget_add(category: str, amount: str, section: str = "", description: str =
             (note_of(r), r["section"]) for r in rows if r["category"].split(" > ")[0] == parent}
         if len(homes) != 1:
             raise Refused(f"Em que secção fica {category}? Há: {', '.join(section_names(found))}.")
-        [(note, heading)] = homes
-        place = {"note": note, "heading": heading}
-    args = [place["note"], f"--under={place['heading']}", f"--category={category}", f"--amount={amount}"]
+        [(note, section)] = homes
+        place = {"note": note, "section": section}
+    args = [place["note"], f"--section={place['section']}", f"--category={category}", f"--amount={amount}"]
     for option, value in (("description", description), ("frequency", frequency), ("split", split), ("type", kind)):
         if value:
             args.append(f"--{option}={value}")
     preview = fin("add", *args, "--dry-run")
     added = preview["added"]
     # Keyed on the row the user saw, not on how the model happened to write the amount.
-    if not confirm(("add", place["note"], place["heading"], *(added[k] for k in ("category", "description", "amount", "frequency", "split", "kind"))), confirmed):
+    if not confirm(("add", place["note"], place["section"], *(added[k] for k in ("category", "description", "amount", "frequency", "split", "kind"))), confirmed):
         novelty = ""
         if category not in known:
             similar = difflib.get_close_matches(plain(category), [plain(k) for k in known], n=3, cutoff=0.75)
             names = [k for k in known if plain(k) in similar]
             novelty = f" Categoria nova: {category}." + (f" Parecidas: {', '.join(names)}." if names else "")
-        return f"Adiciono {name(added)}, {per(added)}, em {place['heading']}?{novelty} {moves(preview['before'], preview['after'])}."
+        return f"Adiciono {name(added)}, {per(added)}, em {place['section']}?{novelty} {moves(preview['before'], preview['after'])}."
     done = fin("add", *args)
     return f"Adicionado: {name(done['added'])}, {per(done['added'])}. {unallocated(done['after'])}."
 
 
 @tool
 def budget_remove(row: str, confirmed: bool = False) -> str:
-    """Remove one row. `row` is the user's words for it. Returns a question first: when the user says yes call again
-    with the same arguments and `confirmed` true."""
+    """Remove one row. `row` is the user's words for it. Asks first: repeat with `confirmed` true once the user agrees."""
     [row] = said(row)
     target = find(row)
-    preview = fin("remove", target["id"], f"--category={target['category']}", "--dry-run")
     if not confirm(("remove", target["id"], target["category"], target["amount"]), confirmed):
+        preview = fin("remove", target["id"], f"--category={target['category']}", "--dry-run")
         return f"Removo {name(target)} ({per(target)})? {moves(preview['before'], preview['after'])}."
-    done = fin("remove", target["id"], f"--category={target['category']}", f"--was={target['amount']}")
+    done = fin("remove", target["id"], f"--category={target['category']}")
     return f"Removido: {name(done['removed'])}. {unallocated(done['after'])}."
 
 
 @tool
 def budget_rename_category(category: str, new_name: str, confirmed: bool = False) -> str:
     """Rename a category and everything under it, in every budget note: "Carro" to "Automóvel" also renames
-    "Carro > Seguro". Naming a category that exists merges the two. Returns a question first: when the user says yes
-    call again with the same arguments and `confirmed` true."""
+    "Carro > Seguro". Naming a category that exists merges the two. Asks first: repeat with `confirmed` true once the
+    user agrees."""
     category, new_name = said(category, new_name)
     if not new_name:
         raise ToolError("Pass `new_name`.")
-    found = pick(category, categories(fin("entries")), lambda n: n, lambda n: n)
+    found = pick(category, categories(fin("entries")), lambda n: n)
     if not found:
         raise Refused(f"Não encontro a categoria '{category}'.")
     if found == new_name:
@@ -310,7 +305,7 @@ def budget_rename_category(category: str, new_name: str, confirmed: bool = False
         spans = f" Abrange {' e '.join(KINDS[k] for k in preview['kinds'])}." if len(preview["kinds"]) > 1 else ""
         return (f"Renomeio a categoria {found} para {new_name}? Muda {len(rows)} linha(s) em {len(preview['notes'])} "
                 f"nota(s): {', '.join(dict.fromkeys(r['from'] for r in rows))}.{merge}{spans}")
-    fin("rename-category", f"--from={found}", f"--to={new_name}", f"--count={len(rows)}")
+    fin("rename-category", f"--from={found}", f"--to={new_name}")
     return f"Renomeado: {found} → {new_name}, {len(rows)} linha(s)."
 
 

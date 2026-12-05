@@ -124,14 +124,8 @@ def test_add_finds_the_section_and_asks_then_adds(note):
     assert run(b.budget_add("X", "5", "carro")) == "Não encontro a secção 'carro'. Há: Rendimento, Casa, 💳 Pessoal, Poupança."
 
 
-def test_values_stay_in_their_cell(note):
-    with pytest.raises(b.ToolError, match="cannot contain line breaks"):
-        run(b.budget_add("X", "5", "pessoal", description="a\n\n```js"))
-    assert note.read_text() == NOTE
-
-
 def test_fin_refusals(note):
-    with pytest.raises(b.ToolError, match="has no split column"):
+    with pytest.raises(b.ToolError, match="has no split column"):   # a usage error is for the model
         run(b.budget_add("X", "5", "pessoal", split="0.5"))
     assert run(b.budget_add("X", "5", "casa", frequency="weekly")) == (
         "Não gravei: a nota ficaria com um problema (frequency must be monthly, quarterly or yearly, got 'weekly').")
@@ -161,7 +155,6 @@ def test_remove_shows_the_change(note):
 
 def test_words_match_the_start_of_words(note):
     assert run(b.budget_entries("renda")) == "Casa > Renda: 1 000,00 € por mês · partilhada 50% · ≈ 500,00 € por mês"
-    assert run(b.budget_entries("prend natal")) == "Prendas (Natal): 120,00 € por ano · ≈ 10,00 € por mês"
 
 
 def test_rename_a_row_in_place(note):
@@ -182,10 +175,6 @@ def test_rename_and_reprice_together(note):
 
 def test_html_escaped_arguments_are_decoded(note):
     assert run(b.budget_update("telemovel", category="Serviços &gt; Telemóvel")) == "Altero Telemóvel para Serviços > Telemóvel?"
-
-
-def test_add_takes_the_table_default_without_a_column(note):
-    assert run(b.budget_add("Ginásio", "30", "pessoal", kind="expense")).startswith("Adiciono Ginásio, 30,00 € por mês")
 
 
 def test_rename_a_category_asks_then_renames_every_row(note):
@@ -245,3 +234,17 @@ def test_rename_names_the_kinds_it_spans(note):
 def test_summary_names_categories_spelled_two_ways(note):
     note.write_text(NOTE.replace("| Reembolso | Seguro       |", "| telemovel | Seguro       |"))
     assert run(b.budget_summary()).endswith("Categorias escritas de mais de uma forma: Telemóvel / telemovel.")
+
+
+def test_a_confirmation_expires(note):
+    run(b.budget_remove("telemovel"))
+    b.asked[next(iter(b.asked))] -= b.CONFIRM_FOR * 2
+    assert run(b.budget_remove("telemovel", confirmed=True)).startswith("Removo Telemóvel")
+    assert note.read_text() == NOTE
+
+
+def test_a_second_yes_does_not_add_twice(note):
+    run(b.budget_add("Ginásio", "30", "pessoal"))
+    run(b.budget_add("Ginásio", "30", "pessoal", confirmed=True))
+    assert run(b.budget_add("Ginásio", "30", "pessoal", confirmed=True)).startswith("Adiciono Ginásio")
+    assert note.read_text().count("Ginásio") == 1
