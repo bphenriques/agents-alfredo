@@ -66,7 +66,8 @@ def test_entries(note):
     assert run(b.budget_entries("imi")) == "Casa > IMI: 360,00 €/ano · partilhada 50% · ≈ 15,00 €/mês"
     assert run(b.budget_entries("telemovel")) == "Telemóvel: 20,00 €/mês"
     assert run(b.budget_entries("carro")) == "Nada no orçamento com 'carro'."
-    assert run(b.budget_entries()) == "Categorias: Salário, Casa, Telemóvel, Prendas, Reembolso, Emergência."
+    assert run(b.budget_entries()) == ("Categorias: Salário, Casa, Telemóvel, Prendas, Reembolso, Emergência.\n"
+                                       "Secções: Rendimento, Casa, 💳 Pessoal, Poupança.")
 
 
 def test_what_if_saves_nothing(note):
@@ -156,3 +157,27 @@ def test_remove_shows_the_change(note):
 def test_words_match_the_start_of_words(note):
     assert run(b.budget_entries("renda")) == "Casa > Renda: 1 000,00 €/mês · partilhada 50% · ≈ 500,00 €/mês"
     assert run(b.budget_entries("prend natal")) == "Prendas (Natal): 120,00 €/ano · ≈ 10,00 €/mês"
+
+
+def test_rename_a_row_in_place(note):
+    assert run(b.budget_update("telemovel", category="Serviços > Telemóvel")) == "Altero Telemóvel para Serviços > Telemóvel?"
+    assert run(b.budget_update("telemovel", category="Serviços > Telemóvel", confirmed=True)) == "Alterado: Serviços > Telemóvel, 20,00 € por mês."
+    assert "| Serviços > Telemóvel | Telemóvel    |     20 |" in note.read_text()
+
+
+def test_rename_and_reprice_together(note):
+    assert run(b.budget_update("prendas natal", amount="150", description="Natal e Reis")) == (
+        "Altero Prendas (Natal) para Prendas (Natal e Reis), de 120,00 € para 150,00 € por ano? "
+        "Por alocar passa de 1 355,00 € para 1 352,50 €.")
+    assert run(b.budget_update("prendas natal", amount="150", description="Natal e Reis", confirmed=True)) == (
+        "Alterado: Prendas (Natal e Reis), 150,00 € por ano. Por alocar: 1 352,50 €.")
+    with pytest.raises(b.ToolError, match="Pass what changes"):
+        run(b.budget_update("telemovel"))
+
+
+def test_html_escaped_arguments_are_decoded(note):
+    assert run(b.budget_update("telemovel", category="Serviços &gt; Telemóvel")) == "Altero Telemóvel para Serviços > Telemóvel?"
+
+
+def test_add_takes_the_table_default_without_a_column(note):
+    assert run(b.budget_add("pessoal", "Ginásio", "30", kind="expense")).startswith("Adiciono Ginásio, 30,00 € por mês")

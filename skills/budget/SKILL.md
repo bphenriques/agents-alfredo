@@ -1,7 +1,7 @@
 ---
 name: budget
 description: Read and change the household budget kept in the vault's budget notes.
-version: 1.2.0
+version: 1.3.0
 metadata:
   hermes:
     category: productivity
@@ -22,7 +22,8 @@ estimates, so those go in the note the user names, with the `vault` tool.
 Every `budget` tool returns text for the user. Reply with it exactly as returned, then at most one short question.
 A tool error is for you, not the user: do what it says, and ask the user only when it tells you to.
 
-Pass rows and sections as the user said them ("vodafone", "prenda de Natal", "despesas fixas"). A new amount goes in
+Pass rows and sections as the user said them ("vodafone", "prenda de Natal", "despesas fixas"). A section is a note heading
+rows go under ("💳 Despesas Fixas"), never a category: `budget_entries` with no words lists both. A new amount goes in
 `amount` (negative for a refund), a change by some value in `difference` ("+10", "-5"). Never add up amounts,
 convert frequencies or work out totals yourself.
 
@@ -35,6 +36,7 @@ convert frequencies or work out totals yourself.
 | how much do I owe or send to the joint account | `budget_summary` |
 | how much is a row, what is in a category | `budget_entries` with their words |
 | what if a row changed, can I afford something | `budget_what_if` with the row and `amount` or `difference` |
-| a row now costs something else | `budget_update` |
+| a row now costs something else | `budget_update` with `amount` or `difference` |
+| rename a row, change its category or description: "muda Tools para Carro > Via Verde" | `budget_update` with `category` or `description` |
 | a new recurring cost or saving | `budget_add` with the section they named; its reply lists the sections when it needs one |
 | a row is gone, cancelled | `budget_remove` |

@@ -2,6 +2,7 @@
 validates and edits them."""
 import argparse
 import asyncio
+import html
 import json
 import subprocess
 from datetime import datetime, timedelta
@@ -37,6 +38,11 @@ def fin(command, *args):
     if run.returncode:
         raise Refused(UNREADABLE)
     return json.loads(run.stdout)
+
+
+def said(*texts):
+    """The model's arguments as the user said them: it sometimes sends `>` as `&gt;`."""
+    return [html.unescape(t).strip() for t in texts]
 
 
 def eur(n):
@@ -106,9 +112,9 @@ def find(row):
 
 
 def change_of(amount, difference):
-    if bool(amount) == bool(difference):
-        raise ToolError("Pass either `amount` (the new amount, negative for a refund) or `difference` (+5, -20).")
-    return f"--amount={amount}" if amount else f"--by={difference}"
+    if amount and difference:
+        raise ToolError("Pass either `amount` (the new amount, negative for a refund) or `difference` (+5, -20), not both.")
+    return [f"--amount={amount}"] if amount else [f"--by={difference}"] if difference else []
 
 
 def unallocated(totals):
@@ -143,10 +149,12 @@ def budget_summary(period: str = "month") -> str:
 @tool
 def budget_entries(query: str = "") -> str:
     """Budget rows matching the user's words (a category, a description), with amount, frequency and split. Empty
-    lists the categories."""
+    lists the categories, and the sections (note headings) rows go under."""
+    [query] = said(query)
     rows = fin("entries")
-    if not query.strip():
-        return "Categorias: " + ", ".join(dict.fromkeys(r["category"].split(" > ")[0] for r in rows)) + "."
+    if not query:
+        categories = ", ".join(dict.fromkeys(r["category"].split(" > ")[0] for r in rows))
+        return f"Categorias: {categories}.\nSecções: {', '.join(s['heading'] for s in fin('sections'))}."
     hits = [r for r in rows if fits(query, f"{r['category']} {r['description']}")]
     return "\n".join(map(describe, hits)) or f"Nada no orçamento com '{query}'."
 
@@ -155,8 +163,11 @@ def budget_entries(query: str = "") -> str:
 def budget_what_if(row: str, amount: str = "", difference: str = "") -> str:
     """What the totals would be if one row changed, nothing saved. `row` is the user's words for it. Pass `amount`
     (the new amount) or `difference` ("+50", "-20")."""
+    row, amount, difference = said(row, amount, difference)
+    if not (amount or difference):
+        raise ToolError("Pass `amount` or `difference`.")
     target = find(row)
-    preview = fin("set", target["id"], f"--category={target['category']}", change_of(amount, difference), "--dry-run")
+    preview = fin("set", target["id"], f"--category={target['category']}", *change_of(amount, difference), "--dry-run")
     before, after = preview["before"], preview["after"]
     transfer = "" if before["sharedTransfer"] == after["sharedTransfer"] else (
         f", e a transferência conjunta de {eur(before['sharedTransfer'])} para {eur(after['sharedTransfer'])}")
@@ -165,27 +176,42 @@ def budget_what_if(row: str, amount: str = "", difference: str = "") -> str:
 
 
 @tool
-def budget_update(row: str, amount: str = "", difference: str = "", confirmed: bool = False) -> str:
-    """Change one row's amount. `row` is the user's words for it. Pass `amount` (the new amount, negative for a refund)
-    or `difference` ("+5", "-20"). Returns a question first: when the user says yes call again with the same arguments
-    and `confirmed` true."""
+def budget_update(row: str, amount: str = "", difference: str = "", category: str = "", description: str = "",
+                  confirmed: bool = False) -> str:
+    """Change one row: its amount, its category, its description, or several at once. `row` is the user's words for
+    it. Pass `amount` (the new amount, negative for a refund) or `difference` ("+5", "-20"), and a new `category`
+    ("Carro > Via Verde") or `description` to rename it. Returns a question first: when the user says yes call again
+    with the same arguments and `confirmed` true."""
+    row, amount, difference, category, description = said(row, amount, difference, category, description)
+    if not (amount or difference or category or description):
+        raise ToolError("Pass what changes: `amount`, `difference`, `category` or `description`.")
     target = find(row)
-    preview = fin("set", target["id"], f"--category={target['category']}", change_of(amount, difference), "--dry-run")
-    new = preview["set"]["amount"]
-    # Keyed on the amounts the user saw, so a relative change is never applied twice or to a row edited meanwhile.
-    if not confirm(("update", target["id"], target["amount"], new), confirmed):
-        return (f"Altero {name(target)} de {eur(target['amount'])} para {per(preview['set'])}? "
-                f"{moves(preview['before'], preview['after'])}.")
-    done = fin("set", target["id"], f"--category={target['category']}", f"--amount={new}", f"--was={target['amount']}")
-    return f"Alterado: {name(done['set'])}, {per(done['set'])}. {unallocated(done['after'])}."
+    renames = [f"--to-category={category}"] * bool(category) + [f"--to-description={description}"] * bool(description)
+    preview = fin("set", target["id"], f"--category={target['category']}", *change_of(amount, difference), *renames, "--dry-run")
+    new, priced = preview["set"], bool(amount or difference)
+    # Keyed on what the user saw, so a relative change is never applied twice or to a row edited meanwhile.
+    seen = ("update", target["id"], target["amount"], target["category"], target["description"],
+            new["amount"], new["category"], new["description"])
+    if not confirm(seen, confirmed):
+        renamed = f" para {name(new)}" if name(new) != name(target) else ""
+        price = f"{',' if renamed else ''} de {eur(target['amount'])} para {per(new)}" if priced else ""
+        effect = f" {moves(preview['before'], preview['after'])}." if priced else ""
+        return f"Altero {name(target)}{renamed}{price}?{effect}"
+    final = ([f"--amount={new['amount']}"] * priced + [f"--to-category={new['category']}"] * bool(category)
+             + [f"--to-description={new['description']}"] * bool(description))
+    done = fin("set", target["id"], f"--category={target['category']}", *final, f"--was={target['amount']}")
+    return f"Alterado: {name(done['set'])}, {per(done['set'])}." + (f" {unallocated(done['after'])}." if priced else "")
 
 
 @tool
 def budget_add(section: str, category: str, amount: str, description: str = "", frequency: str = "", split: str = "",
                kind: str = "", confirmed: bool = False) -> str:
-    """Add a row to the budget table under `section` (a heading's words). Leave `frequency` (monthly, quarterly or
-    yearly), `split` (the user's share, 0 to 1) and `kind` (expense, savings or income) empty to take the table's
-    defaults. Returns a question first: when the user says yes call again with the same arguments and `confirmed` true."""
+    """Add a row under `section`: a note heading such as "💳 Despesas Fixas" (budget_entries with no words lists them),
+    never a category. `category` may have a parent: "Carro > Via Verde". Leave `frequency` (monthly, quarterly or
+    yearly), `split` (the user's share of a shared cost, 0 to 1; empty for a personal row) and `kind` (expense,
+    savings or income) empty to take the table's defaults. Returns a question first: when the user says yes call again
+    with the same arguments and `confirmed` true."""
+    section, category, amount, description, frequency, split, kind = said(section, category, amount, description, frequency, split, kind)
     found = fin("sections")
     place = pick(section, found, lambda s: s["heading"], lambda s: s["note"])
     if not place:
@@ -206,6 +232,7 @@ def budget_add(section: str, category: str, amount: str, description: str = "", 
 def budget_remove(row: str, confirmed: bool = False) -> str:
     """Remove one row. `row` is the user's words for it. Returns a question first: when the user says yes call again
     with the same arguments and `confirmed` true."""
+    [row] = said(row)
     target = find(row)
     preview = fin("remove", target["id"], f"--category={target['category']}", "--dry-run")
     if not confirm(("remove", target["id"], target["amount"]), confirmed):
