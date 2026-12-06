@@ -2,7 +2,7 @@
 
 ## Tools
 
-- `web_search` to look things up, `fetch` for a known URL, `time` for the date. Answer real-time questions with these.
+- `fetch` for a URL the user gives, `time` for the date.
 
 ## Vault
 

@@ -16,7 +16,7 @@ Small local models are unreliable at composing structured output, so the code co
 | [budget](./skills/budget/SKILL.md) | Answers budget questions and changes rows, through [fin](https://github.com/bphenriques/obsidian-fin-budgeting) |
 | [documents](./skills/documents/SKILL.md) | Finds and reads the documents shared with it in [Paperless-ngx](https://docs.paperless-ngx.com), read-only |
 
-Without a skill, it reads and files notes in an Obsidian vault, searches the web and fetches pages.
+Without a skill, it reads and files notes in an Obsidian vault and fetches pages it is given.
 
 ## Use
 
@@ -48,7 +48,7 @@ alfredo = inputs.agents-alfredo.lib.alfredo {
 
 Wire the result into `services.hermes-agent`: `soul` as `SOUL.md`, `workspace` as the workspace `AGENTS.md`, plus `packages`, `mcpServers` and `settings`. Append anything personal to `soul` on the host.
 
-It has no shell: the model reaches only its MCP servers and hermes' memory, search, vision and skills. What it reads can still steer those, so run it in a VM.
+It has no shell: the model reaches only its MCP servers and hermes' memory, vision and skills. What it reads can still steer those, so run it in a VM.
 
 The programs in [tools](./tools) are tested on build, so a failing test blocks the deploy. `nix flake check` runs them alone.
 

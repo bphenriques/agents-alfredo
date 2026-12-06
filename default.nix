@@ -75,12 +75,12 @@ in
     # Otherwise hermes adds four prompt/resource wrapper tools per server, outside the allowlists.
     mcp_servers = lib.mapAttrs (_: _: { tools = { resources = false; prompts = false; }; }) mcpServers;
 
-    # `search` is web_search alone, and pages go through the `fetch` MCP.
+    # No `search`: queries leave for a third-party engine and its results are untrusted text. Pages go through `fetch`.
     # No `todo`: a model takes its list for the user's tasks, which are the agenda's.
     # No `terminal` or `cronjob`: what the model reads can steer it, so it gets only these and the MCP servers.
     # Every platform gets the same set, so a conversation moved keeps it. Unset, `acp` falls back to hermes' coding set
     # and `cron` (jobs the owner schedules) to its full core set.
-    platform_toolsets = lib.genAttrs [ "api_server" "cli" "acp" "cron" ] (_: [ "memory" "session_search" "vision" "skills" "search" ]);
+    platform_toolsets = lib.genAttrs [ "api_server" "cli" "acp" "cron" ] (_: [ "memory" "session_search" "vision" "skills" ]);
 
     skills = {
       # Read-only, so agent-created skills land in HERMES_HOME/skills.
