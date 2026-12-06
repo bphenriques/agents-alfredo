@@ -8,8 +8,8 @@ import pytest
 import documents as d
 
 DOCS = {
-    7: {"id": 7, "title": "Fatura luz março", "created": "2026-03-05T00:00:00+00:00", "content": "Total a pagar 42,10 €"},
-    9: {"id": 9, "title": "Seguro casa", "created": "2026-01-20", "content": "Apólice 123. Validade até 2027-01-20."},
+    7: {"id": 7, "title": "Fatura luz março", "created": "2026-03-05T00:00:00+00:00", "mime_type": "application/pdf", "content": "Total a pagar 42,10 €"},
+    9: {"id": 9, "title": "Seguro casa", "created": "2026-01-20", "mime_type": "image/jpeg", "content": "Apólice 123. Validade até 2027-01-20."},
 }
 
 
@@ -51,7 +51,7 @@ def test_find_sends_basic_auth_and_only_the_fields_it_shows(paperless):
     run(d.find_documents("seguro"))
     request = paperless[0]
     assert request.get_header("Authorization") == "Basic dGVzdDpzZWNyZXQ="   # test:secret
-    assert "fields=id%2Ctitle%2Ccreated" in request.full_url
+    assert "fields=id%2Ctitle%2Ccreated%2Cmime_type" in request.full_url
 
 
 def test_find_says_when_nothing_matches(paperless):
@@ -60,7 +60,7 @@ def test_find_says_when_nothing_matches(paperless):
 
 def test_find_counts_what_it_left_out(paperless, monkeypatch):
     monkeypatch.setattr(d, "FOUND", 1)
-    monkeypatch.setitem(DOCS, 8, {"id": 8, "title": "Fatura água", "created": "2026-02-01", "content": ""})
+    monkeypatch.setitem(DOCS, 8, {"id": 8, "title": "Fatura água", "created": "2026-02-01", "mime_type": "application/pdf", "content": ""})
     assert run(d.find_documents("fatura")).endswith("(e mais 1: diz mais palavras para afinar)")
 
 
@@ -91,3 +91,9 @@ def test_a_rejected_login_is_not_an_outage(paperless, monkeypatch, code):
         raise urllib.error.HTTPError(request.full_url, code, "Unauthorized", {}, None)
     monkeypatch.setattr(d.urllib.request, "urlopen", refused)
     assert run(d.find_documents("fatura")) == d.REFUSED
+
+
+def test_an_email_links_to_the_pdf_paperless_made(paperless, monkeypatch):
+    email = {"id": 5, "title": "Ordem executada", "created": "2020-05-15", "mime_type": "message/rfc822", "content": "Compra 2"}
+    monkeypatch.setitem(DOCS, 5, email)
+    assert run(d.read_document(5)).startswith("[Ordem executada](http://paperless.test/api/documents/5/preview/) (")
