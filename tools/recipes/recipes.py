@@ -1,24 +1,73 @@
 """The recipe library's format (formatting.md), shared by meals, cookidoo and drafts."""
+
 import json
 import re
 import subprocess
 
 COOK = "@cook@"
 
-CATEGORIES = ("Pratos", "Sopas", "Sobremesas", "Pequeno-almoço", "Molhos", "Acompanhamentos", "Bases", "Bebidas", "Bebé")   # the library's folders
+CATEGORIES = (
+    "Pratos",
+    "Sopas",
+    "Sobremesas",
+    "Pequeno-almoço",
+    "Molhos",
+    "Acompanhamentos",
+    "Bases",
+    "Bebidas",
+    "Bebé",
+)  # the library's folders
 LEVELS = ("easy", "medium", "hard")
 # One Portuguese spelling per unit, so the shopping list sums them. A plain count has none.
-UNITS = {"gram": "g", "grams": "g", "gramas": "g", "dente": "dentes", "clove": "dentes", "cloves": "dentes",
-         "folha": "folhas", "leaf": "folhas", "leaves": "folhas", "fatia": "fatias", "tira": "tiras", "talo": "talos",
-         "pé": "pés", "ramo": "ramos", "lata": "latas", "gota": "gotas", "cubo": "cubos", "tbsp": "c. sopa", "tablespoon": "c. sopa",
-         "tablespoons": "c. sopa", "c. de sopa": "c. sopa", "colher de sopa": "c. sopa", "colheres de sopa": "c. sopa",
-         "tsp": "c. chá", "teaspoon": "c. chá", "teaspoons": "c. chá", "c. de chá": "c. chá", "colher de chá": "c. chá",
-         "colheres de chá": "c. chá", "pinch": "pitada", "pinches": "pitada", "pitadas": "pitada", "bunch": "molho",
-         "sprig": "raminhos", "sprigs": "raminhos", "raminho": "raminhos", "cup": "chávena", "cups": "chávena",
-         "chávenas": "chávena", "unid.": "", "unid": "", "unidade": "", "unidades": "", "un.": ""}
-PART = re.compile(r"(dentes?|folhas?|fatias?|tiras?|talos?) de (.+)")   # a count of parts, which goes in the unit
-SYNC_TAG = "cookidoo"   # marks a copy of a Cookidoo recipe, whose `cookidoo:` field is its identity
-AISLE = "aisle.conf"   # in the library's config/: shopping sections, each line a food's names, Portuguese first
+UNITS = {
+    "gram": "g",
+    "grams": "g",
+    "gramas": "g",
+    "dente": "dentes",
+    "clove": "dentes",
+    "cloves": "dentes",
+    "folha": "folhas",
+    "leaf": "folhas",
+    "leaves": "folhas",
+    "fatia": "fatias",
+    "tira": "tiras",
+    "talo": "talos",
+    "pé": "pés",
+    "ramo": "ramos",
+    "lata": "latas",
+    "gota": "gotas",
+    "cubo": "cubos",
+    "tbsp": "c. sopa",
+    "tablespoon": "c. sopa",
+    "tablespoons": "c. sopa",
+    "c. de sopa": "c. sopa",
+    "colher de sopa": "c. sopa",
+    "colheres de sopa": "c. sopa",
+    "tsp": "c. chá",
+    "teaspoon": "c. chá",
+    "teaspoons": "c. chá",
+    "c. de chá": "c. chá",
+    "colher de chá": "c. chá",
+    "colheres de chá": "c. chá",
+    "pinch": "pitada",
+    "pinches": "pitada",
+    "pitadas": "pitada",
+    "bunch": "molho",
+    "sprig": "raminhos",
+    "sprigs": "raminhos",
+    "raminho": "raminhos",
+    "cup": "chávena",
+    "cups": "chávena",
+    "chávenas": "chávena",
+    "unid.": "",
+    "unid": "",
+    "unidade": "",
+    "unidades": "",
+    "un.": "",
+}
+PART = re.compile(r"(dentes?|folhas?|fatias?|tiras?|talos?) de (.+)")  # a count of parts, which goes in the unit
+SYNC_TAG = "cookidoo"  # marks a copy of a Cookidoo recipe, whose `cookidoo:` field is its identity
+AISLE = "aisle.conf"  # in the library's config/: shopping sections, each line a food's names, Portuguese first
 
 
 def read(path=None, text=None):

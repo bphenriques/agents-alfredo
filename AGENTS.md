@@ -23,6 +23,12 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 - `persona/`: the prompt files. `skills/`: Alfredo's runtime skills, not coding-agent ones.
 - A domain is a program in `tools/<name>/` and, when the model needs guidance, a skill in `skills/<name>/`. It reaches
   only its own facts: meals the recipe library and plans, agenda the calendars.
+- A program is one domain, not one file. Its folder holds a module per concern (reading the library, composing a
+  plan, the plan file), so each file's name says its intent, and the entry file keeps only the MCP tools and the command
+  line. A module only one program uses stays in its folder. A program of several modules is a package: its folder
+  installs as `<name>`, `<name>/tools.py` is the entry, and `<name>/config.py` holds what Nix fills in.
+- Modules of one program import each other as modules (`from meals import library`, then `library.page(...)`), so a
+  test that stubs a seam (the model, a fetch, the clock) replaces it once for every caller.
 - The plans are meals' and the calendars agenda's: another program changes them only through the owner's command
   line, as drafts runs `meals relink`. The recipe library is shared, in the format `recipes.py` holds.
 - A domain's program is an MCP server: `server(name)` gives it `mcp` and the `tool` decorator, and `<name> serve` runs
@@ -37,7 +43,9 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 
 - `@placeholders@` are filled by Nix, and an unfilled one fails the build.
 - A tool is a plain function, run in a thread one at a time, or a coroutine when it awaits and keeps its own lock.
-- Every program and shared module has a pytest file beside it, run on build. Add a test with every behaviour change.
+- Tests sit beside the code and run on build. A package's are named for the module they exercise (`test_planner.py`,
+  or `test_tools.py` through the MCP tools), with shared fixtures in `conftest.py`. Add a test with every behaviour
+  change.
 - `nix flake check` runs the tests, flake8 and an evaluation of the whole definition.
 
 ## Iterating
@@ -49,6 +57,8 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 ## Code style
 
 - Simple and idiomatic. Match neighbouring files.
+- `ruff format` lays the code out (`ruff.toml`), checked on build. One idea per line: no nested conditional
+  expressions, and a value named before it is used in a long string.
 - YAGNI. No option or parameter without a second use.
 
 ## Comments

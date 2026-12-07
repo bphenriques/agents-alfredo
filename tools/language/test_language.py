@@ -4,16 +4,27 @@ import pytest
 
 import language as w
 
-TODAY = date(2026, 11, 17)   # a Tuesday
+TODAY = date(2026, 11, 17)  # a Tuesday
 
 
-@pytest.mark.parametrize("words, expected", [
-    ("2026-12-01", date(2026, 12, 1)), ("hoje", TODAY), ("Amanhã", date(2026, 11, 18)),
-    ("depois de amanhã", date(2026, 11, 19)), ("quinta", date(2026, 11, 19)), ("quinta-feira", date(2026, 11, 19)),
-    ("Sábado", date(2026, 11, 21)), ("terça", TODAY), ("próxima terça", date(2026, 11, 24)),
-    ("friday", date(2026, 11, 20)), ("29/11", date(2026, 11, 29)), ("dia 29", date(2026, 11, 29)),
-    ("2/1/27", date(2027, 1, 2)),
-])
+@pytest.mark.parametrize(
+    "words, expected",
+    [
+        ("2026-12-01", date(2026, 12, 1)),
+        ("hoje", TODAY),
+        ("Amanhã", date(2026, 11, 18)),
+        ("depois de amanhã", date(2026, 11, 19)),
+        ("quinta", date(2026, 11, 19)),
+        ("quinta-feira", date(2026, 11, 19)),
+        ("Sábado", date(2026, 11, 21)),
+        ("terça", TODAY),
+        ("próxima terça", date(2026, 11, 24)),
+        ("friday", date(2026, 11, 20)),
+        ("29/11", date(2026, 11, 29)),
+        ("dia 29", date(2026, 11, 29)),
+        ("2/1/27", date(2027, 1, 2)),
+    ],
+)
 def test_day(words, expected):
     assert w.day(words, TODAY, future=True) == expected
 
@@ -60,16 +71,25 @@ def test_label_and_span():
     assert w.span(date(2026, 11, 19), date(2026, 11, 22)) == "qui 19/11 a sáb 21/11"
 
 
-@pytest.mark.parametrize("words, start, end", [
-    ("esta semana", TODAY, date(2026, 11, 23)), ("próxima semana", date(2026, 11, 23), date(2026, 11, 30)),
-    ("fim de semana", date(2026, 11, 21), date(2026, 11, 23)), ("quinta", date(2026, 11, 19), date(2026, 11, 20)),
-])
+@pytest.mark.parametrize(
+    "words, start, end",
+    [
+        ("esta semana", TODAY, date(2026, 11, 23)),
+        ("próxima semana", date(2026, 11, 23), date(2026, 11, 30)),
+        ("fim de semana", date(2026, 11, 21), date(2026, 11, 23)),
+        ("quinta", date(2026, 11, 19), date(2026, 11, 20)),
+    ],
+)
 def test_period(words, start, end):
     assert w.period(words, TODAY) == (start, end)
 
 
 def test_heading_names_today_and_tomorrow():
-    assert [w.heading(TODAY + timedelta(n), TODAY) for n in range(3)] == ["hoje, ter 17/11", "amanhã, qua 18/11", "qui 19/11"]
+    assert [w.heading(TODAY + timedelta(n), TODAY) for n in range(3)] == [
+        "hoje, ter 17/11",
+        "amanhã, qua 18/11",
+        "qui 19/11",
+    ]
 
 
 @pytest.mark.parametrize("words", ["seguinte", "terminar", "quartel", "sextou", "semanal"])
@@ -78,11 +98,20 @@ def test_day_takes_only_whole_day_names(words):
         w.day(words, TODAY)
 
 
-@pytest.mark.parametrize("words, expected", [
-    ("1 de dezembro", date(2026, 12, 1)), ("dia 1 de dezembro", date(2026, 12, 1)), ("1 dez", date(2026, 12, 1)),
-    ("3 de janeiro de 2027", date(2027, 1, 3)), ("5 de março", date(2027, 3, 5)), ("2ª feira", date(2026, 11, 23)),
-    ("4f", date(2026, 11, 18)), ("dom.", date(2026, 11, 22)), ("Quinta-Feira", date(2026, 11, 19)),
-])
+@pytest.mark.parametrize(
+    "words, expected",
+    [
+        ("1 de dezembro", date(2026, 12, 1)),
+        ("dia 1 de dezembro", date(2026, 12, 1)),
+        ("1 dez", date(2026, 12, 1)),
+        ("3 de janeiro de 2027", date(2027, 1, 3)),
+        ("5 de março", date(2027, 3, 5)),
+        ("2ª feira", date(2026, 11, 23)),
+        ("4f", date(2026, 11, 18)),
+        ("dom.", date(2026, 11, 22)),
+        ("Quinta-Feira", date(2026, 11, 19)),
+    ],
+)
 def test_day_reads_months_and_short_forms(words, expected):
     assert w.day(words, TODAY, future=True) == expected
 

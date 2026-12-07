@@ -1,22 +1,47 @@
 """The household's language, shared by the tools: reading the user's words into standard values (date, time,
 timedelta) and presenting standard values back. Everything else stays in standard formats."""
+
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
 
 WEEKDAYS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 # Whole words only, so "seguinte" or "terminar" is no day. Monday is the 2nd day ("2a", "2f") in Portuguese.
-DAY_NAMES = {name: n for n, names in enumerate((
-    ("seg", "segunda", "2a", "2f", "mon", "monday"), ("ter", "terca", "3a", "3f", "tue", "tuesday"),
-    ("qua", "quarta", "4a", "4f", "wed", "wednesday"), ("qui", "quinta", "5a", "5f", "thu", "thursday"),
-    ("sex", "sexta", "6a", "6f", "fri", "friday"), ("sab", "sabado", "sat", "saturday"), ("dom", "domingo", "sun", "sunday"),
-)) for name in names}
-MONTH_NAMES = {name: n + 1 for n, names in enumerate((
-    ("jan", "janeiro", "january"), ("fev", "fevereiro", "feb", "february"), ("mar", "marco", "march"),
-    ("abr", "abril", "apr", "april"), ("mai", "maio", "may"), ("jun", "junho", "june"), ("jul", "julho", "july"),
-    ("ago", "agosto", "aug", "august"), ("set", "setembro", "sep", "september"), ("out", "outubro", "oct", "october"),
-    ("nov", "novembro", "november"), ("dez", "dezembro", "dec", "december"),
-)) for name in names}
+DAY_NAMES = {
+    name: n
+    for n, names in enumerate(
+        (
+            ("seg", "segunda", "2a", "2f", "mon", "monday"),
+            ("ter", "terca", "3a", "3f", "tue", "tuesday"),
+            ("qua", "quarta", "4a", "4f", "wed", "wednesday"),
+            ("qui", "quinta", "5a", "5f", "thu", "thursday"),
+            ("sex", "sexta", "6a", "6f", "fri", "friday"),
+            ("sab", "sabado", "sat", "saturday"),
+            ("dom", "domingo", "sun", "sunday"),
+        )
+    )
+    for name in names
+}
+MONTH_NAMES = {
+    name: n + 1
+    for n, names in enumerate(
+        (
+            ("jan", "janeiro", "january"),
+            ("fev", "fevereiro", "feb", "february"),
+            ("mar", "marco", "march"),
+            ("abr", "abril", "apr", "april"),
+            ("mai", "maio", "may"),
+            ("jun", "junho", "june"),
+            ("jul", "julho", "july"),
+            ("ago", "agosto", "aug", "august"),
+            ("set", "setembro", "sep", "september"),
+            ("out", "outubro", "oct", "october"),
+            ("nov", "novembro", "november"),
+            ("dez", "dezembro", "dec", "december"),
+        )
+    )
+    for name in names
+}
 RELATIVE = {"hoje": 0, "today": 0, "amanha": 1, "tomorrow": 1, "depois de amanha": 2, "ontem": -1, "yesterday": -1}
 
 
@@ -40,7 +65,9 @@ def day(text, today, future=False):
     words = plain(text).replace("-", " ").rstrip(".")
     weekday = re.fullmatch(r"(?:(proxim[ao]|next) )?(\w+?)\.?(?: feira)?", words)
     iso = re.fullmatch(r"(\d{4}) (\d{1,2}) (\d{1,2})", words)
-    numbers = re.fullmatch(r"(?:dia )?(\d{1,2})(?:(?:/| de | )(\d{1,2}|[a-z]+)\.?(?:(?:/| de | )(\d{2}|\d{4}))?)?", words)
+    numbers = re.fullmatch(
+        r"(?:dia )?(\d{1,2})(?:(?:/| de | )(\d{1,2}|[a-z]+)\.?(?:(?:/| de | )(\d{2}|\d{4}))?)?", words
+    )
     try:
         if words in RELATIVE:
             return today + timedelta(RELATIVE[words])
@@ -50,7 +77,10 @@ def day(text, today, future=False):
             return date(*map(int, iso.groups()))
         if numbers:
             d, month = int(numbers[1]), numbers[2]
-            month = today.month if month is None else int(month) if month.isdigit() else MONTH_NAMES[month]
+            if month is None:
+                month = today.month
+            else:
+                month = int(month) if month.isdigit() else MONTH_NAMES[month]
             year = int(numbers[3]) % 100 + 2000 if numbers[3] else today.year
             found = date(year, month, d)
             if future and found < today and not numbers[3]:

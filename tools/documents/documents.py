@@ -1,5 +1,6 @@
 """The household's documents: an MCP server that searches and reads Paperless-ngx, read-only, through a login that sees
-only the documents shared with it."""
+what Paperless shows it: the documents shared with it, and any without an owner."""
+
 import argparse
 import asyncio
 import base64
@@ -16,9 +17,9 @@ from server import Refused, server
 URL = "@paperlessUrl@"
 USER = "@paperlessUser@"
 PASSWORD_FILE = "@paperlessPasswordFile@"
-TIMEOUT = 30   # seconds: a hung server must not hold the server's lock forever
-FOUND = 10   # documents a search lists
-TEXT = 12000   # characters of a document's text a reply carries
+TIMEOUT = 30  # seconds: a hung server must not hold the server's lock forever
+FOUND = 10  # documents a search lists
+TEXT = 12000  # characters of a document's text a reply carries
 UNREACHABLE = "Não consigo chegar aos documentos agora. Tenta daqui a pouco."
 REFUSED = "Os documentos recusaram a minha entrada: a palavra-passe tem de ser atualizada."
 
@@ -29,8 +30,10 @@ def get(path, **query):
     """Paperless' JSON answer for `path`, as this login."""
     with open(PASSWORD_FILE) as f:
         token = base64.b64encode(f"{USER}:{f.read().strip()}".encode()).decode()
-    request = urllib.request.Request(f"{URL}/api{path}?{urllib.parse.urlencode(query)}",
-                                     headers={"Authorization": f"Basic {token}", "Accept": "application/json"})
+    request = urllib.request.Request(
+        f"{URL}/api{path}?{urllib.parse.urlencode(query)}",
+        headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as r:
             return json.load(r)
@@ -91,7 +94,8 @@ def main():
     sub.add_parser("serve", help="the MCP server, over stdio")
     find = sub.add_parser("find", help="print the documents matching some words")
     find.add_argument("words")
-    match (args := p.parse_args()).command:
+    args = p.parse_args()
+    match args.command:
         case "serve":
             mcp.run()
         case "find":

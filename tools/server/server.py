@@ -1,4 +1,5 @@
 """What the MCP servers share: tools that reply in plain text, and refusals that are replies."""
+
 import asyncio
 import functools
 import inspect
@@ -11,8 +12,8 @@ class Refused(Exception):
     """A request turned down, with why, for the user: the tool's reply. A ToolError is an instruction to the model."""
 
 
-CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
-asked = {}   # each change awaiting confirmation, and when it was asked
+CONFIRM_FOR = timedelta(minutes=10)  # a "sim" must answer the question the user just read
+asked = {}  # each change awaiting confirmation, and when it was asked
 
 
 def confirm(change, confirmed):
@@ -40,5 +41,9 @@ def server(name):
                     return await asyncio.to_thread(fn, *args, **kwargs)
             except Refused as e:
                 return str(e)
-        return mcp.tool(structured_output=False)(reply)   # plain text for the user: a structured copy would only double it
+
+        return mcp.tool(structured_output=False)(
+            reply
+        )  # plain text for the user: a structured copy would only double it
+
     return mcp, tool
