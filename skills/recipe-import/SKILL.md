@@ -1,7 +1,7 @@
 ---
 name: recipe-import
-description: Import a recipe from a web page, YouTube, Instagram or TikTok link into the recipe library.
-version: 4.0.1
+description: Import a recipe from a web page, YouTube or Instagram link into the recipe library.
+version: 4.0.2
 metadata:
   hermes:
     category: productivity
@@ -11,7 +11,7 @@ metadata:
 
 ## When to Use
 
-The user sends a link to a recipe (a web page, or a YouTube, Instagram or TikTok video) to keep it.
+The user sends a link to a recipe (a web page, or a YouTube or Instagram video) to keep it.
 
 ## Procedure
 

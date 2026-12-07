@@ -46,7 +46,7 @@ alfredo = inputs.agents-alfredo.lib.alfredo {
 };
 ```
 
-Wire the result into `services.hermes-agent`: `soul` as `SOUL.md`, `workspace` as the workspace `AGENTS.md`, plus `packages`, `mcpServers` and `settings`. Append anything personal to `soul` on the host.
+Wire the result into `services.hermes-agent`: `soul` as `SOUL.md`, `workspace` as the workspace `AGENTS.md`, plus `mcpServers` and `settings`. Append anything personal to `soul` on the host.
 
 It has no shell: the model reaches only its MCP servers and hermes' memory, vision and skills. What it reads can still steer those, so run it in a VM.
 

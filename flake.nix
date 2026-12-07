@@ -26,7 +26,10 @@
       # The host passes its facts (paths, endpoints, model) and runs the result under hermes-agent's NixOS module.
       lib.alfredo = { pkgs, facts }: import ./. { inherit pkgs facts; inherit (pkgs) lib; fin = fin.packages.${pkgs.stdenv.hostPlatform.system}.default; };
 
-      packages.${system}.cook-mcp = pkgs.callPackage ./packages/cook-mcp.nix { };
+      packages.${system} = {
+        cook-mcp = pkgs.callPackage ./packages/cook-mcp.nix { };
+        mcpvault = pkgs.callPackage ./packages/mcpvault { };
+      };
 
       checks.${system} = {
         tools = import ./tools/tests.nix { inherit pkgs; inherit (pkgs) lib; fin = fin.packages.${system}.default; };

@@ -19,7 +19,7 @@
   "acompanhamento") in `folder`. `read_recipe` reads one by the path it gives.
 - New recipes are drafts the user reviews: the user resolves each `> Check:` line, and you call `promote_draft` only
   after the user approves in this conversation.
-- A recipe link (a web page, Instagram, YouTube, TikTok): load the `recipe-import` skill first, and never `fetch`
+- A recipe link (a web page, Instagram, YouTube): load the `recipe-import` skill first, and never `fetch`
   a video link.
 - A recipe's page: the link `find_recipes` gives next to it, as is. Never build one.
 

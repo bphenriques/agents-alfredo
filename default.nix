@@ -35,10 +35,9 @@ let
     fetch.command = lib.getExe pkgs.mcp-server-fetch;
     time.command = lib.getExe pkgs.mcp-server-time;
 
-    # Fetched at service start: https://github.com/bphenriques/agents-alfredo/issues/1
     vault = {
-      command = "${pkgs.nodejs}/bin/npx";
-      args = [ "-y" "@bitbonsai/mcpvault@0.16.0" vaultRoot ];
+      command = lib.getExe (pkgs.callPackage ./packages/mcpvault { });
+      args = [ vaultRoot ];
       tools.include = [
         "search_notes" "read_note" "read_multiple_notes" "write_note" "patch_note" "move_note" "list_directory"
         "get_frontmatter" "update_frontmatter" "manage_tags"
@@ -51,9 +50,6 @@ in
 
   soul = builtins.readFile ./persona/SOUL.md;
   workspace = builtins.replaceStrings [ "@vaultRoot@" ] [ vaultRoot ] (builtins.readFile ./persona/workspace.md);
-
-  # For mcpvault's `#!/usr/bin/env node`.
-  packages = [ pkgs.nodejs ];
 
   inherit mcpServers;
 

@@ -40,6 +40,8 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 ## Iterating
 
 - The owner's dotfiles consume this flake as the `agents-alfredo` input and deploy it. Test a change there with `--override-input agents-alfredo <this checkout>`, then push here and `nix flake update agents-alfredo` there.
+- Bump `packages/mcpvault`: set `version` and the src hash, regenerate `package-lock.json` with
+  `npm install --package-lock-only` on that tag's `package.json`, then refresh `npmDepsHash`.
 
 ## Code style
 
