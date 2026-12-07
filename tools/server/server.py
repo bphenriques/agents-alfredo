@@ -2,12 +2,27 @@
 import asyncio
 import functools
 import inspect
+from datetime import datetime, timedelta
 
 from mcp.server.mcpserver import MCPServer
 
 
 class Refused(Exception):
     """A request turned down, with why, for the user: the tool's reply. A ToolError is an instruction to the model."""
+
+
+CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
+asked = {}   # each change awaiting confirmation, and when it was asked
+
+
+def confirm(change, confirmed):
+    """Whether to apply `change`: only once the user was asked exactly this, a moment ago."""
+    at = datetime.now()
+    if confirmed and at - asked.get(change, datetime.min) <= CONFIRM_FOR:
+        del asked[change]
+        return True
+    asked[change] = at
+    return False
 
 
 def server(name):

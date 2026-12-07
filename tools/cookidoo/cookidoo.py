@@ -18,7 +18,7 @@ import aiohttp
 from cookidoo_api import Cookidoo
 from cookidoo_api.helpers import get_localization_options
 from cookidoo_api.types import CookidooConfig
-from recipes import PART, UNITS, read, write
+from recipes import PART, SYNC_TAG, UNITS, read, write
 
 TOKEN = Path("@tokenFile@")
 LIBRARY = Path("@library@")
@@ -38,9 +38,8 @@ FOLDERS = {
     "Bases": {"Básicos"},   # Cookidoo's mixed bag (doughs, prep, some sauces and sides): the user moves the odd one
     "Pequeno-almoço": {"Pequeno-almoço", "Breakfast", "Pães", "Breads and rolls", "Snacks e aperitivos", "Para os mais novos"},
 }
-LEVELS = {"easy": "easy", "medium": "medium", "advanced": "hard"}   # Cookidoo's difficulty, as formatting.md names it
+DIFFICULTY = {"easy": "easy", "medium": "medium", "advanced": "hard"}   # Cookidoo's difficulty, as formatting.md names it
 MAX_SERVINGS = 100   # above it, Cookidoo's yield is a weight (750 g of sauce), not people
-SYNC_TAG = "cookidoo"   # marks a copy of a Cookidoo recipe, whose `cookidoo:` field is its identity
 PROSE = str.maketrans({"@": "a", "#": "nº", "~": "-", "{": "(", "}": ")"})
 # Thermomix symbols, private-use characters no font outside Cookidoo draws. Any other is a mode's icon after its name.
 SYMBOLS = {"\ue003": "sentido inverso", "\ue002": "colher"}
@@ -131,7 +130,7 @@ async def shop(api, recipes, items):
     """The shopping list: Cookidoo recipes with their own ingredients, then free-text items. Returns the items' ids."""
     if recipes:
         await api.add_ingredient_items_for_recipes(recipes)
-    return [item_of(i)[0] for i in await api.add_additional_items(items)] if items else []
+    return [i.id for i in await api.add_additional_items(items)] if items else []
 
 
 async def unshop(api, recipes, item_ids):
@@ -185,7 +184,7 @@ def to_cook(r, tags):
     """A Cookidoo recipe as a Cooklang file in the library's layout (formatting.md): its photo is the .jpg beside it."""
     front = {"servings": r["servings"] if 0 < r["servings"] <= MAX_SERVINGS else None, "time": r["minutes"],
              "time.prep": r["active"] if 0 < r["active"] < r["minutes"] else None,
-             "difficulty": LEVELS.get(r["difficulty"], r["difficulty"]),
+             "difficulty": DIFFICULTY.get(r["difficulty"], r["difficulty"]),
              "source": r["url"], "cookidoo": r["id"], "tags": tags}
     lines = ["---", *(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in front.items() if v is not None), "---", ""]
     lines += [", ".join(map(ingredient, r["ingredients"])) + ".", ""]
@@ -301,17 +300,6 @@ def held(pair, have):
     return rid in {r["id"] for r in have.get(day, [])}
 
 
-# Commands.
-
-async def sync():
-    """Read the household's Cookidoo collection (Cookidoo is never written) and copy it into the library."""
-    async with session() as api:
-        recipes = await collection_recipes(api)
-    async with aiohttp.ClientSession() as http:
-        images = await photos(http, recipes)
-    return apply(recipes, images)
-
-
 async def photos(http, recipes):
     """Each recipe's photo by id. A photo that is gone is skipped, and its copy keeps the one it has or goes without.
     A host that cannot be reached fails the sync, so a broken network is not taken for missing photos."""
@@ -325,6 +313,17 @@ async def photos(http, recipes):
         except aiohttp.ClientResponseError:
             continue
     return images
+
+
+# Commands.
+
+async def sync():
+    """Read the household's Cookidoo collection (Cookidoo is never written) and copy it into the library."""
+    async with session() as api:
+        recipes = await collection_recipes(api)
+    async with aiohttp.ClientSession() as http:
+        images = await photos(http, recipes)
+    return apply(recipes, images)
 
 
 async def week(start, days):
@@ -368,9 +367,9 @@ def main():
     args = p.parse_args()
 
     global LOCALIZATION
-    LOCALIZATION = localization()
     os.umask(0o077)
     try:
+        LOCALIZATION = localization()
         match args.command:
             case "login":
                 asyncio.run(sign_in(input("Cookidoo email: "), getpass.getpass("Cookidoo password: ")))
@@ -384,7 +383,7 @@ def main():
             case "send":
                 print(json.dumps(asyncio.run(send(json.load(sys.stdin)))))
     except Exception as e:   # one line on stderr for meals to relay, not a traceback
-        sys.exit(f"cookidoo {args.command}: {e}")
+        sys.exit(f"cookidoo {args.command}: {e or type(e).__name__}")
 
 
 if __name__ == "__main__":

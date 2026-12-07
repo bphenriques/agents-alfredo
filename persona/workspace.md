@@ -9,7 +9,6 @@
 - The Obsidian vault is the `vault` tool. Read its root `AGENTS.md` first, and skip `.trash/` and dot folders.
 - To read an image in the vault, `vision_analyze` `@vaultRoot@/<path>`. You cannot save images sent in chat: say so
   and offer a transcription.
-- Confirm before deleting a note (no undo).
 
 ## Recipes
 

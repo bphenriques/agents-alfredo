@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import json
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,7 +16,7 @@ from server import Refused, server
 URL = "@paperlessUrl@"
 USER = "@paperlessUser@"
 PASSWORD_FILE = "@paperlessPasswordFile@"
-TIMEOUT = 30   # seconds; a hung server must not hold the server's lock forever
+TIMEOUT = 30   # seconds: a hung server must not hold the server's lock forever
 FOUND = 10   # documents a search lists
 TEXT = 12000   # characters of a document's text a reply carries
 UNREACHABLE = "Não consigo chegar aos documentos agora. Tenta daqui a pouco."
@@ -38,8 +39,10 @@ def get(path, **query):
             return None
         if e.code in (401, 403):
             raise Refused(REFUSED) from None
+        print(f"paperless: {e.code} {e.reason}", file=sys.stderr)
         raise Refused(UNREACHABLE) from None
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        print(f"paperless: {e}", file=sys.stderr)
         raise Refused(UNREACHABLE) from None
 
 

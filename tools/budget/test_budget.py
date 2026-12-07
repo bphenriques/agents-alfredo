@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 import budget as b
+import server
 
 NOTE = """# Orçamento
 
@@ -47,7 +48,7 @@ def note(tmp_path, monkeypatch):
     path = tmp_path / "orcamento.md"
     path.write_text(NOTE)
     monkeypatch.setattr(b, "ROOT", str(tmp_path))
-    b.asked.clear()
+    server.asked.clear()
     return path
 
 
@@ -238,7 +239,7 @@ def test_summary_names_categories_spelled_two_ways(note):
 
 def test_a_confirmation_expires(note):
     run(b.budget_remove("telemovel"))
-    b.asked[next(iter(b.asked))] -= b.CONFIRM_FOR * 2
+    server.asked[next(iter(server.asked))] -= server.CONFIRM_FOR * 2
     assert run(b.budget_remove("telemovel", confirmed=True)).startswith("Removo Telemóvel")
     assert note.read_text() == NOTE
 

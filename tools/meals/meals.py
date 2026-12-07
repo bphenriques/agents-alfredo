@@ -13,12 +13,13 @@ import sys
 import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
 from mcp.server.mcpserver.exceptions import ToolError
-from language import DAY_NAMES, label, plain
-from recipes import CATEGORIES, COOK, LEVELS, read, write
+from language import DAY_NAMES, NotUnderstood, label, plain
+from language import day as parse_day
+from recipes import CATEGORIES, COOK, LEVELS, SYNC_TAG, aisle_names, read, write
 from server import Refused, server
 
 PLAN = Path("@planFile@")
@@ -45,6 +46,7 @@ PROTEINS = {"meat": "carne", "fish": "peixe", "both": "carne e peixe", "vegetari
 SOUP_DAYS = 3
 COURSES = {"Pratos": "main", "Sopas": "soup"}   # the library folders the planner plans from
 RATINGS = {"liked": "favorita", "never": "nunca"}   # each rating's tag, which the Cookidoo sync keeps on its copies
+AVOID_RECENT = timedelta(14)   # a new plan avoids the dishes committed this long before it
 GATHERING = "grupos"   # a tag for dishes meant for guests, planned only when the user names one
 MEAL_SERVINGS = 2   # one per adult, and a main lasts as many days as its servings cover
 LEFTOVER_DAYS = 3   # days after cooking that leftovers are still eaten
@@ -69,28 +71,41 @@ def protein_of(ingredients, declared=None):
     return "both" if meat and fish else "meat" if meat else "fish" if fish else "vegetarian"
 
 
+def page(ident):
+    """A library recipe's page on the site."""
+    return f"{SITE}/recipe/{quote(ident)}.html"
+
+
+def recipes_in(folder):
+    """The recipes in a library folder, Cookidoo copies included, and the files cook could not read (one bad file
+    never stops planning or a search)."""
+    found, broken = [], []
+    for f in sorted((LIBRARY / folder).glob("*.cook")):
+        ident = f"{folder}/{f.stem}"   # as plans link it: @./Pratos/Arroz de pato
+        try:
+            recipe = read(f)
+        except subprocess.CalledProcessError:
+            broken.append(ident)
+            continue
+        meta, ingredients = recipe["metadata"]["map"], [i["name"] for i in recipe["ingredients"]]
+        tags = meta.get("tags") or []
+        found.append({
+            "source": "cookidoo" if meta.get("cookidoo") else "library", "id": ident, "cookidoo_id": meta.get("cookidoo"),
+            "name": f.stem, "url": page(ident), "protein": protein_of(ingredients, meta.get("protein")),
+            "minutes": meta.get("time"), "difficulty": meta.get("difficulty"), "servings": meta.get("servings"),
+            "rating": next((r for r, t in RATINGS.items() if t in tags), None), "gathering": GATHERING in tags,
+            "ingredients": ingredients, "tags": [t for t in tags if t != SYNC_TAG],
+        })
+    return found, broken
+
+
 def library():
-    """Soups and mains from the Cooklang library, Cookidoo copies included, and the files cook could not read
-    (one bad file never stops planning)."""
+    """The soups and mains to plan from, and the files cook could not read."""
     found = {"soup": [], "main": [], "broken": []}
     for folder, course in COURSES.items():
-        for f in sorted((LIBRARY / folder).glob("*.cook")):
-            ident = f"{folder}/{f.stem}"   # as plans link it: @./Pratos/Arroz de pato
-            try:
-                recipe = read(f)
-            except subprocess.CalledProcessError:
-                found["broken"].append(ident)
-                continue
-            meta = recipe["metadata"]["map"]
-            tags = meta.get("tags") or []
-            found[course].append({
-                "source": "cookidoo" if meta.get("cookidoo") else "library", "id": ident, "cookidoo_id": meta.get("cookidoo"),
-                "name": f.stem, "url": f"{SITE}/recipe/{quote(ident)}.html",
-                "protein": protein_of([i["name"] for i in recipe["ingredients"]], meta.get("protein")),
-                "minutes": meta.get("time"), "difficulty": meta.get("difficulty"), "servings": meta.get("servings"),
-                "rating": next((r for r, t in RATINGS.items() if t in tags), None), "gathering": GATHERING in tags,
-                "ingredients": [i["name"] for i in recipe["ingredients"]],
-            })
+        here, broken = recipes_in(folder)
+        found[course] += here
+        found["broken"] += broken
     return found
 
 
@@ -104,6 +119,14 @@ async def cookidoo(*args, order=None):
     if done.returncode:
         raise ToolError(done.stderr.strip().splitlines()[-1] if done.stderr.strip() else f"cookidoo {args[0]} failed")
     return json.loads(done.stdout)
+
+
+class Catalog(NamedTuple):
+    soups: list
+    mains: list
+    planned: dict   # what My week holds, by day
+    notes: list
+    recent: set
 
 
 async def gather(span):
@@ -124,18 +147,18 @@ async def gather(span):
                 "protein": "unknown", "minutes": None, "difficulty": None, "servings": None}
     except ToolError as e:
         notes.append(f"Sem acesso ao Cookidoo ({e}): o plano não tem em conta o My week.")
-    return found["soup"], found["main"], planned, notes, recent(span[0])
+    return Catalog(found["soup"], found["main"], planned, notes, recent(span[0]))
 
 
-def recent(start, days=14):
-    """The dishes of the plans committed in the two weeks before `start`, which a new plan avoids when it can."""
+def recent(start):
+    """The dishes of the plans committed shortly before `start`, which a new plan avoids when it can."""
     found = set()
     for f in (LIBRARY / "plans").glob("*.menu"):
         try:
             begun = date.fromisoformat(f.stem)
         except ValueError:
             continue
-        if start - timedelta(days) <= begun < start:
+        if start - AVOID_RECENT <= begun < start:
             found |= set(re.findall(r"@\./(.+?)\{", f.read_text()))
     return found
 
@@ -314,7 +337,7 @@ def menu(plan):
         items = [f"- sobras: {r['name']}" if r is d["main"] and d.get("leftover")   # text, so the dish is shopped for once
                  else f"- @./{r['id']}{{}}" if r["id"] != r["cookidoo_id"] else f"- {r['name']} (Cookidoo)"   # a My week dish not in the library
                  for r in dishes]
-        items = [f"- {d['note']}"] * bool(d.get("note")) + items or ["- por decidir"]
+        items = ([f"- {d['note']}"] if d.get("note") else []) + items or ["- por decidir"]
         lines += ["", f"== {label(d['date'])} ({d['date']}) ==", "", "Jantar: \\", *[f"{i} \\" for i in items[:-1]], items[-1]]
     return "\n".join(lines) + "\n"
 
@@ -507,7 +530,7 @@ def dish(mains, name):
         raise
 
 
-def wish_of(stored, mains, words, limit=None):
+def wish_of(stored, mains, aliases, limit=None):
     """A day's stored wish as compose takes it: who eats, whether it needs no dinner, and what its main must be."""
     wish = {"people": stored.get("people", MEAL_SERVINGS), "skip": "fora" if stored.get("away") else stored.get("note")}
     if stored.get("protein"):
@@ -515,21 +538,42 @@ def wish_of(stored, mains, words, limit=None):
     if day_limit := {**(limit or {}), **(check(stored.get("max_minutes"), stored.get("difficulty")) or {})}:
         wish["limit"] = day_limit
     if food := stored.get("ingredient"):
-        only = [r["id"] for r in mains if holds(r, food, words)]
-        if not only and (fixed := corrected(food, words, mains)):
-            only = [r["id"] for r in mains if holds(r, fixed, words)]
+        only = [r["id"] for r in mains if holds(r, food, aliases)]
+        if not only and (fixed := corrected(food, aliases, mains)):
+            only = [r["id"] for r in mains if holds(r, fixed, aliases)]
         if not only:
             raise ToolError(f"No main dish with {food!r} in the library.")
         wish["only"] = only
     return wish
 
 
+def place(wishes, span, fixed, stored, limit):
+    """The wishes by day, merged into `stored`, and the week's limit. A dish wished without a day goes on the first
+    free day from today on: neither `fixed` by My week nor wished already."""
+    stored = dict(stored)
+    frame = {"plan": {"days": [{"date": d.isoformat(), "main": None} for d in span]}}
+    for wish in wishes:
+        if wish.get("day"):
+            iso = resolve(frame, wish["day"])
+        elif any(k in wish for k in ("recipe", "ingredient", "protein")):
+            iso = next((d.isoformat() for d in span if d >= date.today() and d.isoformat() not in fixed | stored.keys()), None)
+            if iso is None:
+                raise ToolError("No free day left this week for that wish: give it a day.")
+        elif any(k in wish for k in ("people", "away", "note", "swap")):
+            raise ToolError("Who eats, a dinner out or a note is about one day: give it a day.")
+        else:
+            limit = check(wish.get("max_minutes"), wish.get("difficulty")) or limit
+            continue
+        stored[iso] = merged(stored.get(iso, {}), wish)
+    return stored, limit
+
+
 async def replan(state, keep_mains, keep_soups, exclude, catalog=None):
     """Compose and save a new plan for the state's days, with each day's wish and the week's limit on every day."""
     span = plan_span(state)
     soups, mains, planned, notes, recently = catalog or await gather(span)
-    stored, words = state.get("wishes", {}), dictionary()
-    wishes = {d.isoformat(): wish_of(stored.get(d.isoformat(), {}), mains, words, state.get("limit")) for d in span}
+    stored, aliases = state.get("wishes", {}), dictionary()
+    wishes = {d.isoformat(): wish_of(stored.get(d.isoformat(), {}), mains, aliases, state.get("limit")) for d in span}
     keep = keep_mains | {iso: dish(mains, w["recipe"])["id"] for iso, w in stored.items() if w.get("recipe")}
     keep = {iso: r for iso, r in keep.items() if not wishes.get(iso, {}).get("skip")}
     plan = compose(span, soups, mains, planned, keep, keep_soups, set(exclude), recently, wishes)
@@ -553,7 +597,7 @@ async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] 
     these days, saved or shown in the last hour, and makes one otherwise. With wishes, or different, it makes a new one.
     To change the plan afterwards, use adjust_week.
 
-    start: first day, YYYY-MM-DD (default: the current plan's while today is in it, otherwise today).
+    start: first day, YYYY-MM-DD or the user's "quinta" (default: the current plan's while today is in it, otherwise today).
     days: how many days (default 7).
     wishes: what the user wants, with adjust_week's fields, each for a `day` ("quinta", "29/10"), or with no day for the whole week: a limit then
     holds every day, and a recipe or food goes on the first free day ("esta semana sem tempo, e algo com salmão").
@@ -561,8 +605,13 @@ async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] 
     """
     async with changing_plan():
         current = load() if PLAN.exists() else None
+        if days < 1:
+            raise ToolError("days must be 1 or more.")
         if start:
-            first = date.fromisoformat(start)
+            try:
+                first = parse_day(start, date.today(), future=True)
+            except NotUnderstood as e:
+                raise ToolError(str(e)) from None
         elif current and date.today() in plan_span(current):   # mid-week, "the plan" is the one being cooked
             first, days = date.fromisoformat(current["start"]), current["days"]
         else:
@@ -580,20 +629,7 @@ async def plan_week(start: str | None = None, days: int = 7, wishes: list[Wish] 
             stored, limit = current.get("wishes", {}), current.get("limit")
             exclude = set(current["exclude"]) | {d["main"]["id"] for d in current["plan"]["days"] if d["main"] and d["fixed"] != "cookidoo"}
             exclude |= {b["soup"]["id"] for b in current["plan"]["soups"] if b["soup"]}
-        frame = {"plan": {"days": [{"date": d.isoformat(), "main": None} for d in span]}}
-        for wish in wishes or []:
-            if wish.get("day"):
-                iso = resolve(frame, wish["day"])
-            elif any(k in wish for k in ("recipe", "ingredient", "protein")):
-                iso = next((d.isoformat() for d in span if d >= date.today() and d.isoformat() not in catalog[2].keys() | stored.keys()), None)
-                if iso is None:
-                    raise ToolError("No free day left this week for that wish: give it a day.")
-            elif any(k in wish for k in ("people", "away", "note", "swap")):
-                raise ToolError("Who eats, a dinner out or a note is about one day: give it a day.")
-            else:
-                limit = check(wish.get("max_minutes"), wish.get("difficulty")) or limit
-                continue
-            stored[iso] = merged(stored.get(iso, {}), wish)
+        stored, limit = place(wishes or [], span, catalog.planned.keys(), stored, limit)
         past = {d: r for d, r in kept(current)[0].items() if date.fromisoformat(d) < date.today()} if same else {}
         shopping = current.get("shopping") if same else None   # replaced on the next send
         state = await replan({"start": first.isoformat(), "days": days, "in_week": placed(), "shopping": shopping,
@@ -656,27 +692,24 @@ def find(dishes, name):
 def dictionary():
     """config/aisle.conf as {name: its line's first name}, accents and case aside: the library's one list of food names,
     plurals and English included, so salmon and salmões both mean salmão."""
-    conf = LIBRARY / "config" / "aisle.conf"
-    lines = conf.read_text().splitlines() if conf.exists() else []
-    return {plain(n): plain(names[0]) for names in (line.split("|") for line in lines if line.strip() and not line.startswith("["))
-            for n in names}
+    return {plain(n): plain(first) for n, first in aisle_names(LIBRARY).items()}
 
 
-def holds(dish, query, words):
+def holds(dish, query, aliases):
     """Whether a dish's name or ingredients name every word of `query`, as whole words (sal is not salmão), each also as
     the food the dictionary takes it for."""
-    names = [dish["name"], *dish["ingredients"], *(words.get(plain(i), "") for i in dish["ingredients"])]
+    names = [dish["name"], *dish["ingredients"], *(aliases.get(plain(i), "") for i in dish["ingredients"])]
     for term in map(plain, query.split()):
-        wanted = {term, words.get(term, term), words.get(re.sub(r"(o|a)es$", "ao", term), term), words.get(term.removesuffix("s"), term)}
+        wanted = {term, aliases.get(term, term), aliases.get(re.sub(r"(o|a)es$", "ao", term), term), aliases.get(term.removesuffix("s"), term)}
         if not any(re.search(rf"\b{re.escape(w)}(s|es)?\b", plain(n)) for w in wanted for n in names if n):
             return False
     return True
 
 
-def corrected(query, words, dishes):
+def corrected(query, aliases, dishes):
     """`query` with each word that names nothing replaced by the closest word that does, or None when a word has none
     close (then it is a food the library lacks, not a typo)."""
-    vocabulary = {w: w for name in words for w in name.split()}
+    vocabulary = {w: w for name in aliases for w in name.split()}
     vocabulary |= {plain(w): w for d in dishes for n in [d["name"], *d["ingredients"]] for w in re.findall(r"\w[\w-]*", n)}
     fixed = []
     for term in query.split():
@@ -692,15 +725,14 @@ def corrected(query, words, dishes):
 
 def card(dish):
     """A dish as the reranker reads it: what a description can ask of, without the steps (twice the time, no better)."""
-    parts = [f"{dish['name']} ({dish['path'].split('/')[0]})", dish["minutes"] and f"{dish['minutes']} min",
+    parts = [f"{dish['name']} ({dish['id'].split('/')[0]})", dish["minutes"] and f"{dish['minutes']} min",
              dish["difficulty"] and f"Dificuldade: {dish['difficulty']}", dish["tags"] and f"Etiquetas: {', '.join(dish['tags'])}",
              f"Ingredientes: {', '.join(dish['ingredients'])}"]
     return ". ".join(p for p in parts if p) + "."
 
 
 def closest(query, dishes):
-    """The paths of the dishes the reranker finds most relevant to a description, or none when it cannot be reached
-    (the reply then says nothing matched, as before it existed)."""
+    """The paths of the dishes the reranker finds most relevant to a description, or None when it cannot be reached."""
     if not dishes:
         return []
     body = {"model": RERANK_MODEL, "query": query, "documents": [card(d) for d in dishes], "top_n": CLOSEST,
@@ -711,8 +743,8 @@ def closest(query, dishes):
             results = json.loads(r.read())["results"]
     except (OSError, ValueError, KeyError) as e:
         print(f"rerank: {e}", file=sys.stderr)
-        return []
-    return [dishes[x["index"]]["path"] for x in results if x["relevance_score"] >= CLOSE_ENOUGH]
+        return None
+    return [dishes[x["index"]]["id"] for x in results if x["relevance_score"] >= CLOSE_ENOUGH]
 
 
 def retag(path, rating):
@@ -798,33 +830,24 @@ async def find_recipes(words: str, folder: Literal[CATEGORIES] | None = None, ma
     limit = check(max_minutes, difficulty)
 
     def scan():
-        dishes = []
-        for f in sorted(LIBRARY.glob(f"{folder or '*'}/*.cook")):
-            try:
-                recipe = read(f)
-            except subprocess.CalledProcessError:
-                continue
-            meta, ingredients = recipe["metadata"]["map"], [i["name"] for i in recipe["ingredients"]]
-            dish = {"name": f.stem, "ingredients": ingredients, "path": f"{f.parent.name}/{f.stem}",
-                    "minutes": meta.get("time"), "difficulty": meta.get("difficulty"),
-                    "tags": [t for t in meta.get("tags") or [] if t != "cookidoo"]}
-            if within(dish, limit) and protein in (None, protein_of(ingredients, meta.get("protein"))):
-                dishes.append(dish)
-        return dishes
+        every = [d for f in ([folder] if folder else sorted(CATEGORIES)) for d in recipes_in(f)[0]]
+        return [d for d in every if within(d, limit) and protein in (None, d["protein"])]
 
     def matching(query):
-        hits = [(not holds({**d, "ingredients": []}, query, known), d["path"]) for d in dishes if holds(d, query, known)]
-        return [path for _, path in sorted(hits)]
-    known, dishes = dictionary(), await asyncio.to_thread(scan)
+        hits = [(not holds({**d, "ingredients": []}, query, known), d["id"]) for d in candidates if holds(d, query, known)]
+        return [ident for _, ident in sorted(hits)]
+    known, candidates = dictionary(), await asyncio.to_thread(scan)
     found, note = matching(words), ""
-    if not found and (fixed := corrected(words, known, dishes)):
+    if not found and (fixed := corrected(words, known, candidates)):
         found, note = matching(fixed), f"Sem {words!r}, com {fixed!r}: "
-    if not found and (found := await asyncio.to_thread(closest, words, dishes)):
-        note = f"Nenhuma com todas as palavras de {words!r}. As mais próximas: "
+    close = None if found else await asyncio.to_thread(closest, words, candidates)
+    if close:
+        found, note = close, f"Nenhuma com todas as palavras de {words!r}. As mais próximas: "
     if not found:
         asked = ", ".join(filter(None, [limit and described(limit), protein and PROTEINS[protein]]))
-        return f"Nenhuma receita com {words!r}" + (f" em {folder}" if folder else "") + (f" ({asked})" if asked else "") + "."
-    return "\n".join([f"{note}{len(found)} receita(s):", *(f"{path}: {SITE}/recipe/{quote(path)}.html" for path in found[:40]),
+        offline = " A procura por descrição não está disponível agora." if close is None else ""
+        return f"Nenhuma receita com {words!r}" + (f" em {folder}" if folder else "") + (f" ({asked})" if asked else "") + "." + offline
+    return "\n".join([f"{note}{len(found)} receita(s):", *(f"{ident}: {page(ident)}" for ident in found[:40]),
                       *(["…"] if len(found) > 40 else [])])
 
 
@@ -883,8 +906,8 @@ def renamed(state, old, new):
         if not isinstance(node, dict):
             return node
         node = {k: walk(v) for k, v in node.items()}
-        if node.get("source") == "library" and node.get("id") == old:
-            node |= {"id": new, "name": new.split("/")[-1], "url": f"{SITE}/recipe/{quote(new)}.html"}
+        if node.get("id") == old:   # only library ids look like Folder/Name
+            node |= {"id": new, "name": new.split("/")[-1], "url": page(new)}
         return node
     state = walk(state)
     state["exclude"] = [new if x == old else x for x in state.get("exclude", [])]

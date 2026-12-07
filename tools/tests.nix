@@ -1,7 +1,7 @@
 # The tools' tests, against ./fixtures.
 { pkgs, lib, fin }:
 let
-  fill = import ./fill.nix { inherit lib; };
+  fill = name: import ./fill.nix { inherit lib; } (./. + "/${name}/${name}.py");
   fixture = { tokenFile = "token.json"; planFile = "plan.json"; library = "${./fixtures}"; site = "https://recipes.test";
               collection = "test"; cookidoo = "cookidoo"; meals = "meals"; drafts = "drafts"; modelUrl = "http://model.test";
               model = "test"; rerankModel = "rerank"; speechUrl = "http://speech.test"; ytDlp = "yt-dlp"; curl = "curl"; magick = "magick";

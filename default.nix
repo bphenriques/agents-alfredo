@@ -49,7 +49,7 @@ in
   inherit (tools) cookidoo meals drafts agenda budget documents;
 
   soul = builtins.readFile ./persona/SOUL.md;
-  workspace = builtins.replaceStrings [ "@vaultRoot@" ] [ vaultRoot ] (builtins.readFile ./persona/workspace.md);
+  workspace = import ./tools/fill.nix { inherit lib; } ./persona/workspace.md { inherit vaultRoot; };
 
   inherit mcpServers;
 

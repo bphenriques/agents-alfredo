@@ -10,7 +10,7 @@ from urllib.parse import quote
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.server.mcpserver.exceptions import UnexpectedToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 
 import cookidoo as c
 import meals as k
@@ -293,7 +293,7 @@ def test_my_week_maps_onto_the_synced_copy(library, fake_cookidoo):
 def test_what_a_commit_put_in_my_week_is_not_a_fixed_day(library, fake_cookidoo):
     c.apply([LASANHA], {})
     k.save({"start": "2026-10-26", "days": 3, "in_week": [["2026-10-26", "r20307"]], "plan": {}})
-    assert asyncio.run(k.gather(WEEK[:3]))[2] == {}
+    assert asyncio.run(k.gather(WEEK[:3])).planned == {}
 
 
 def test_cookidoo_down_still_plans_with_a_note(library, fake_cookidoo):
@@ -429,7 +429,7 @@ def test_find_recipes_lists_those_named_first(library):
     (library / "config" / "aisle.conf").write_text("[peixaria]\nsalmão|salmon|salmões\n")
     assert asyncio.run(k.find_recipes("salmões")) == "2 receita(s):\n" + page("Pratos/Salmão no forno") + "\n" + page("Sopas/Sopa de peixe")
     assert asyncio.run(k.find_recipes("salmão", "Sopas")) == "1 receita(s):\n" + page("Sopas/Sopa de peixe")
-    assert asyncio.run(k.find_recipes("lagosta")) == "Nenhuma receita com 'lagosta'."
+    assert asyncio.run(k.find_recipes("lagosta")) == "Nenhuma receita com 'lagosta'. A procura por descrição não está disponível agora."   # the reranker is offline here
 
 
 @pytest.fixture(autouse=True)
@@ -709,3 +709,16 @@ def test_relink_points_the_plans_at_a_moved_recipe(library, tmp_path, monkeypatc
     assert json.loads(k.PLAN.read_text()) == {"exclude": ["Pequeno-almoço/Torrada de alho"], "plan": {"days": [{"main": {
         "source": "library", "id": "Pequeno-almoço/Torrada de alho", "name": "Torrada de alho",
         "url": "https://recipes.test/recipe/Pequeno-almo%C3%A7o/Torrada%20de%20alho.html"}}], "soups": []}}
+
+
+def test_a_dayless_wish_skips_a_day_my_week_fixed_and_a_limit_holds_the_week(monday):
+    stored, limit = k.place([{"ingredient": "salmão"}, {"max_minutes": 90}], WEEK[:3], {"2026-10-26"}, {}, None)
+    assert stored == {"2026-10-27": {"ingredient": "salmão"}} and limit == {"max_minutes": 90}
+
+
+def test_plan_week_takes_the_users_words_for_its_first_day(library, fake_cookidoo, monday):
+    assert "| qua 28/10 |" in asyncio.run(k.plan_week("quarta", 1))
+    with pytest.raises(ToolError, match="is not a day"):
+        asyncio.run(k.plan_week("um dia destes"))
+    with pytest.raises(ToolError, match="1 or more"):
+        asyncio.run(k.plan_week(days=0))

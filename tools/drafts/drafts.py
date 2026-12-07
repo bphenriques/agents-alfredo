@@ -16,7 +16,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from recipe_scrapers import scrape_html
-from recipes import CATEGORIES, COOK, LEVELS, PART, UNITS, read
+from recipes import AISLE, CATEGORIES, COOK, LEVELS, PART, UNITS, aisle_names, read, read_aisle
 from server import Refused, server
 
 LIBRARY = Path("@library@")
@@ -34,7 +34,6 @@ MAX_PAGE = 30000   # characters of a page's text the model reads
 
 VIDEO_HOSTS = ("instagram.com", "youtube.com", "youtu.be", "tiktok.com")
 UA = {"User-Agent": "Mozilla/5.0"}
-AISLE = "aisle.conf"
 REQUIRED = ("servings", "time", "difficulty")   # formatting.md's
 FIELDS = (*REQUIRED, "time.prep", "time.cook", "description", "source", "author", "tags", "cookidoo")
 CHECK = "> Check:"   # a doubt in the draft, which the user deletes once resolved
@@ -185,7 +184,7 @@ def from_video(url):
     if heard is None:
         recipe["notes"].append("the video has no audio: only the caption was read")
     elif heard.returncode != 0:
-        recipe["notes"].append("the transcription failed (the ai host may be off): only the caption was read")
+        recipe["notes"].append("the transcription failed (speech-to-text unreachable): only the caption was read")
     recipe["notes"].append("the steps were written by the model from the transcript")
     if image:
         recipe["notes"].append("photo: the video's cover, confirm it shows the dish or replace the .jpg")
@@ -307,7 +306,7 @@ def new(url, text, name=None, category=None):
     if recipe["image"] and not save_photo(recipe["image"], draft.with_suffix(".jpg")):
         recipe["notes"].append(f"the photo could not be saved: {recipe['image']}")
         recipe["image"] = None
-    names = portuguese()
+    names = {n.lower(): first for n, first in aisle_names(LIBRARY).items()}
     doubts = recipe["notes"] + check(recipe, names)
     if translated:
         doubts += [f"{x['name']}: no Portuguese name in config/{AISLE}" for x in recipe["ingredients"] if x["name"].lower() not in names]
@@ -362,26 +361,9 @@ def missing(base):
     return found
 
 
-def read_aisle():
-    """config/aisle.conf as {section: [[name, alias, ...], ...]}, lines before any section under None."""
-    path, sections, current = LIBRARY / "config" / AISLE, {None: []}, None
-    for line in path.read_text().splitlines() if path.exists() else []:
-        if m := re.fullmatch(r"\[(.+)\]", line.strip()):
-            current = m[1]
-            sections.setdefault(current, [])
-        elif line.strip():
-            sections[current].append([n.strip() for n in line.split("|")])
-    return sections
-
-
-def portuguese():
-    """{name: the Portuguese singular} for each name config/aisle.conf knows: its line's first name."""
-    return {n.lower(): g[0] for gs in read_aisle().values() for g in gs for n in g}
-
-
 def aisle():
     """Draft config/aisle.conf with every ingredient it lacks, each in a section with its other names."""
-    sections = read_aisle()
+    sections = read_aisle(LIBRARY)
     groups = [g for gs in sections.values() for g in gs]
     known, firsts = {n.lower() for g in groups for n in g}, {g[0]: g for g in groups}
     lacking, joined, added = sorted(missing(LIBRARY)), [], 0
@@ -538,7 +520,10 @@ def promote(name, replace=None):
     lacking = [n for n, files in missing(LIBRARY).items() if f"{folder}/{draft.name}" in files]
     hint = f" Not in config/{AISLE}: {', '.join(lacking)}. `draft_aisle` drafts them." if lacking else ""
     if old:
-        plans = relink(old, where) if ident(old) != ident(where) else 0
+        try:
+            plans = relink(old, where) if ident(old) != ident(where) else 0
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise Refused(f"Saved {where}, but the plans still link {ident(old)}: relinking them failed.") from None
         hint = f" It replaces {ident(old)}, now drafts/{old.stem}.cook.old, and {plans} plan(s) were relinked.{hint}"
     return f"Saved {' and '.join(f.name for f in saved)} in {LIBRARY / folder}.{hint}"
 
@@ -554,7 +539,7 @@ def attempt(step, *args):
     except subprocess.CalledProcessError as e:
         said = (e.stderr or "").strip().splitlines()
         raise Refused(f"{Path(e.cmd[0]).name} failed{f': {said[-1]}' if said else ''}. Nothing changed.") from None
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
         raise Refused(f"No answer in time from the page, the model or speech-to-text ({e}): nothing changed.") from None
 
 

@@ -9,6 +9,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import agenda as a
+import server
 
 TODAY = date(2026, 11, 17)   # a Tuesday
 synced = []   # each sync the tools started
@@ -55,7 +56,7 @@ def vdir(tmp_path, monkeypatch):
     monkeypatch.setattr(a, "now", lambda: datetime(2026, 11, 17, 12, 0, tzinfo=a.ZONE))
     monkeypatch.setattr(a.subprocess, "Popen", lambda command, **_: synced.append(command))
     synced.clear()
-    a.asked.clear()
+    server.asked.clear()
     return tmp_path
 
 

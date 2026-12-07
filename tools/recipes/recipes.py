@@ -17,6 +17,8 @@ UNITS = {"gram": "g", "grams": "g", "gramas": "g", "dente": "dentes", "clove": "
          "sprig": "raminhos", "sprigs": "raminhos", "raminho": "raminhos", "cup": "chávena", "cups": "chávena",
          "chávenas": "chávena", "unid.": "", "unid": "", "unidade": "", "unidades": "", "un.": ""}
 PART = re.compile(r"(dentes?|folhas?|fatias?|tiras?|talos?) de (.+)")   # a count of parts, which goes in the unit
+SYNC_TAG = "cookidoo"   # marks a copy of a Cookidoo recipe, whose `cookidoo:` field is its identity
+AISLE = "aisle.conf"   # in the library's config/: shopping sections, each line a food's names, Portuguese first
 
 
 def read(path=None, text=None):
@@ -33,3 +35,20 @@ def write(path, data):
     else:
         tmp.write_text(data)
     tmp.replace(path)
+
+
+def read_aisle(library):
+    """config/aisle.conf as {section: [[name, alias, ...], ...]}, lines before any section under None."""
+    path, sections, current = library / "config" / AISLE, {None: []}, None
+    for line in path.read_text().splitlines() if path.exists() else []:
+        if m := re.fullmatch(r"\[(.+)\]", line.strip()):
+            current = m[1]
+            sections.setdefault(current, [])
+        elif line.strip():
+            sections[current].append([n.strip() for n in line.split("|")])
+    return sections
+
+
+def aisle_names(library):
+    """Each name config/aisle.conf knows, and its line's first: the food's Portuguese singular."""
+    return {n: names[0] for section in read_aisle(library).values() for names in section for n in names}

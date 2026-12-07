@@ -7,31 +7,30 @@ import html
 import json
 import re
 import subprocess
-from datetime import datetime, timedelta
+import sys
 from typing import Literal
 
 from language import plain
 from mcp.server.mcpserver.exceptions import ToolError
-from server import Refused, server
+from server import Refused, confirm, server
 
 FIN = "@fin@"
 ROOT = "@budgetRoot@"
-CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
-TIMEOUT = 30   # seconds; the vault is a network mount, and a hung one must not hold the server's lock forever
+TIMEOUT = 30   # seconds: the vault is a network mount, and a hung one must not hold the server's lock forever
 PER = {"monthly": "mês", "quarterly": "trimestre", "yearly": "ano"}
 KINDS = {"expense": "despesas", "savings": "poupança", "income": "rendimento"}
 UNREADABLE = "Não consigo ler o orçamento agora. Tenta daqui a pouco."
 PROBLEMS = 3   # fin's exit code for a change that would add a problem
 
 mcp, tool = server("budget")
-asked = {}   # each change awaiting confirmation, and when it was asked
 
 
 def fin(command, *args):
     """fin's JSON answer. Agent words only ever reach it as `--option=value`, so they cannot become other options."""
     try:
         run = subprocess.run([FIN, command, *args, "--json", f"--dir={ROOT}"], capture_output=True, text=True, timeout=TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"fin: {e}", file=sys.stderr)
         raise Refused(UNREADABLE) from None
     if run.returncode == PROBLEMS:
         reasons = [line.split(": ", 1)[-1] for line in run.stderr.strip().splitlines()[1:]]
@@ -39,6 +38,7 @@ def fin(command, *args):
     if run.returncode == 2:
         raise ToolError(run.stderr.strip())
     if run.returncode:
+        print(f"fin: {run.stderr.strip()}", file=sys.stderr)
         raise Refused(UNREADABLE)
     return json.loads(run.stdout)
 
@@ -82,16 +82,6 @@ def fits(words, label):
     """Whether each of the user's words starts a word of `label`: plain substrings would find "renda" in "Prendas"."""
     names = words_of(label)
     return all(any(n.startswith(w) for n in names) for w in words_of(words))
-
-
-def confirm(change, confirmed):
-    """Whether to apply `change`: only once the user was asked exactly this, a moment ago."""
-    at = datetime.now()
-    if confirmed and at - asked.get(change, datetime.min) <= CONFIRM_FOR:
-        del asked[change]
-        return True
-    asked[change] = at
-    return False
 
 
 def pick(words, items, label, where=lambda i: i):

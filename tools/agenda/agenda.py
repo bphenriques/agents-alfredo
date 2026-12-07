@@ -14,17 +14,15 @@ import language
 import recurring_ical_events
 from language import label, matches
 from mcp.server.mcpserver.exceptions import ToolError
-from server import Refused, server
+from server import Refused, confirm, server
 
 ROOT = Path("@calendarsRoot@")
 DEFAULT = "@defaultCalendar@"   # the folder new events and tasks go to
 SYNC = "@syncCalendars@"   # pushes the vdir to its servers, so a change shows elsewhere at once
 ZONE = ZoneInfo(os.environ.get("TZ") or os.path.realpath("/etc/localtime").split("zoneinfo/")[-1])
 EVENT_LENGTH = timedelta(hours=1)   # an event given a time but no duration
-CONFIRM_FOR = timedelta(minutes=10)   # a "sim" must answer the question the user just read
 
 mcp, tool = server("agenda")
-asked = {}   # each change awaiting confirmation, and when it was asked
 parsed = {}   # each file's contents, with the modification time and size they were read at
 
 
@@ -86,10 +84,15 @@ def read(file):
 
 
 def items():
-    """Every event and task file: its path, its calendar's name, and its contents."""
+    """Every event and task file: its path, its calendar's name, and its contents. A file that will not parse, or that
+    a sync removed meanwhile, is skipped, so one bad file never hides the rest."""
     for path, name in calendars():
         for file in sorted(path.glob("*.ics")):
-            yield file, name, read(file)
+            try:
+                cal = read(file)
+            except (ValueError, FileNotFoundError):
+                continue
+            yield file, name, cal
 
 
 def single(cal):
@@ -155,16 +158,6 @@ def replace(component, key, value):
     component.pop(key, None)
     if value is not None:
         component.add(key, value)
-
-
-def confirm(change, confirmed):
-    """Whether to apply `change`: only once the user was asked exactly this, a moment ago."""
-    at = datetime.now()
-    if confirmed and at - asked.get(change, datetime.min) <= CONFIRM_FOR:
-        del asked[change]
-        return True
-    asked[change] = at
-    return False
 
 
 # Events

@@ -14,6 +14,9 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 - A refusal for the user is a `Refused`, in the user's language, and is the tool's reply. A `ToolError` is an English
   instruction to the model.
 - The definition is a plain function of `pkgs` and `facts`. It never names a host, network or secret backend.
+- A data source is one program. Text from it reaches the model framed as content, never as instructions.
+- Read-only first. A write is a narrow verb (`turn_on(entity)`), never an API passthrough, and no tool but `fetch`
+  takes a free-form URL.
 
 ## Layout
 

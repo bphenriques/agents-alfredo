@@ -1,9 +1,9 @@
-# A tool's source with its @placeholders@ filled. One left unfilled fails the build.
+# A file with its @placeholders@ filled. One left unfilled fails the build.
 { lib }:
-name: values:
+file: values:
 let
   text = builtins.replaceStrings (map (k: "@${k}@") (builtins.attrNames values)) (builtins.attrValues values)
-    (builtins.readFile (./. + "/${name}/${name}.py"));
+    (builtins.readFile file);
   left = builtins.filter builtins.isList (builtins.split "@([A-Za-z]+)@" text);
 in
-lib.throwIf (left != [ ]) "${name}.py: no value for ${lib.concatMapStringsSep ", " (m: "@${builtins.head m}@") left}" text
+lib.throwIf (left != [ ]) "${baseNameOf file}: no value for ${lib.concatMapStringsSep ", " (m: "@${builtins.head m}@") left}" text
