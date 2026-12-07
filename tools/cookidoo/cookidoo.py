@@ -307,17 +307,24 @@ async def sync():
     """Read the household's Cookidoo collection (Cookidoo is never written) and copy it into the library."""
     async with session() as api:
         recipes = await collection_recipes(api)
-    images = {}
     async with aiohttp.ClientSession() as http:
-        for r in [r for r in recipes if r["image"]]:
-            try:
-                async with http.get(r["image"]) as resp:
-                    resp.raise_for_status()
-                    if (data := photo(resp.content_type, await body(resp.content.iter_chunked(65536)))) is not None:
-                        images[r["id"]] = data
-            except (aiohttp.ClientError, TimeoutError):   # the copy keeps its photo, or goes without one
-                continue
+        images = await photos(http, recipes)
     return apply(recipes, images)
+
+
+async def photos(http, recipes):
+    """Each recipe's photo by id. A photo that is gone is skipped, and its copy keeps the one it has or goes without.
+    A host that cannot be reached fails the sync, so a broken network is not taken for missing photos."""
+    images = {}
+    for r in [r for r in recipes if r["image"]]:
+        try:
+            async with http.get(r["image"]) as resp:
+                resp.raise_for_status()
+                if (data := photo(resp.content_type, await body(resp.content.iter_chunked(65536)))) is not None:
+                    images[r["id"]] = data
+        except aiohttp.ClientResponseError:
+            continue
+    return images
 
 
 async def week(start, days):

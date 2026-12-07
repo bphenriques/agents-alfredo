@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 
+import aiohttp
 import pytest
 from cookidoo_api.types import (CookidooAdditionalItem, CookidooCalendarDay, CookidooCalendarDayRecipe, CookidooCategory,
                                 CookidooIngredient, CookidooRecipeStep, CookidooRecipeStepGroup, CookidooShoppingRecipeDetails)
@@ -201,3 +202,33 @@ def test_my_week_is_matched_by_day_and_id():
     have = {"2026-10-26": [{"id": "r20307", "name": "Lasanha de atum", "url": "u"}]}
     assert c.held(["2026-10-26", "r20307"], have)
     assert not c.held(["2026-10-27", "r20307"], have) and not c.held(["2026-10-26", "r1"], have)
+
+
+class Http:
+    """An aiohttp session whose every request fails with `error`."""
+    def __init__(self, error):
+        self.error = error
+
+    def get(self, url):
+        error = self.error
+
+        class Request:
+            async def __aenter__(self):
+                raise error
+
+            async def __aexit__(self, *exc):
+                return False
+        return Request()
+
+
+RECIPE = [{"id": "r1", "image": "https://assets.test/r1"}]
+
+
+def test_a_photo_that_is_gone_is_skipped():
+    gone = aiohttp.ClientResponseError(None, (), status=404)
+    assert asyncio.run(c.photos(Http(gone), RECIPE)) == {}
+
+
+def test_an_unreachable_photo_host_fails_the_sync():
+    with pytest.raises(aiohttp.ClientConnectionError):
+        asyncio.run(c.photos(Http(aiohttp.ClientConnectionError("name not found")), RECIPE))
