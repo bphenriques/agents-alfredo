@@ -32,7 +32,7 @@ BUDGET = 600   # seconds a request may take in all, which the host's MCP timeout
 MAX_IMAGE = 10 * 2**20
 MAX_PAGE = 30000   # characters of a page's text the model reads
 
-VIDEO_HOSTS = ("instagram.com", "youtube.com", "youtu.be", "tiktok.com")
+VIDEO_HOSTS = ("instagram.com", "youtube.com", "youtu.be")
 UA = {"User-Agent": "Mozilla/5.0"}
 REQUIRED = ("servings", "time", "difficulty")   # formatting.md's
 FIELDS = (*REQUIRED, "time.prep", "time.cook", "description", "source", "author", "tags", "cookidoo")
@@ -545,7 +545,7 @@ def attempt(step, *args):
 
 @tool
 def draft_recipe_from_link(url: str) -> str:
-    """Draft a recipe from a web page or a YouTube, Instagram or TikTok link. Takes minutes. Returns the draft's
+    """Draft a recipe from a web page or a YouTube or Instagram link. Takes minutes. Returns the draft's
     summary and its checks, to relay as is."""
     return attempt(new, url, None)
 

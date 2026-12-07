@@ -62,6 +62,13 @@ def test_declared_protein_wins():
     assert k.protein_of(["frango"], "fish") == "fish"
 
 
+def test_a_food_the_words_miss_counts_by_its_aisle_section():
+    sections = {"garoupa": "peixaria", "bifanas": "talho", "atum em lata": "mercearia"}
+    assert k.protein_of(["garoupa", "arroz"], sections=sections) == "fish"
+    assert k.protein_of(["bifanas"], sections=sections) == "meat"
+    assert k.protein_of(["atum em lata"], sections=sections) == "fish"   # the words still hold where the shelf says nothing
+
+
 
 def test_a_dish_lasts_as_many_days_as_its_servings_feed_the_household():
     mains = [recipe(f"meat{n}", "meat", servings=4) for n in range(3)] + [recipe(f"fish{n}", "fish", servings=4) for n in range(3)]

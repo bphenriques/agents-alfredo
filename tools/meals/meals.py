@@ -19,7 +19,7 @@ from urllib.parse import quote
 from mcp.server.mcpserver.exceptions import ToolError
 from language import DAY_NAMES, NotUnderstood, label, plain
 from language import day as parse_day
-from recipes import CATEGORIES, COOK, LEVELS, SYNC_TAG, aisle_names, read, write
+from recipes import CATEGORIES, COOK, LEVELS, SYNC_TAG, aisle_names, read, read_aisle, write
 from server import Refused, server
 
 PLAN = Path("@planFile@")
@@ -40,6 +40,7 @@ MEAT = ("frango", "peru", "pato", "porco", "vaca", "novilho", "vitela", "borrego
 FISH = ("bacalhau", "salmão", "atum", "peixe", "pescada", "dourada", "robalo", "sardinha", "cavala", "carapau", "truta",
         "camarão", "camarões", "gamba", "polvo", "lula", "marisco", "amêijoa", "mexilhão", "mexilhões",
         "fish", "salmon", "tuna", "cod", "hake", "prawn", "shrimp", "squid", "octopus", "sardine", "mackerel", "trout")
+SECTIONS = {"talho": "meat", "peixaria": "fish"}   # aisle.conf sections whose foods count too, for those the words miss
 
 # What the tools return is shown to the user as it is, so its labels are the household's language.
 PROTEINS = {"meat": "carne", "fish": "peixe", "both": "carne e peixe", "vegetarian": "vegetariano", "unknown": "?"}
@@ -63,11 +64,12 @@ mcp, tool = server("meals")
 plan_lock = asyncio.Lock()   # one change to the current plan at a time, in this server
 
 
-def protein_of(ingredients, declared=None):
+def protein_of(ingredients, declared=None, sections=None):
+    """A dish's protein: as declared, else from its ingredients' names and their aisle.conf sections."""
     if declared:
         return declared
-    names = " | ".join(ingredients)
-    meat, fish = bool(MEAT_RE.search(names)), bool(FISH_RE.search(names))
+    names, shelved = " | ".join(ingredients), {SECTIONS.get((sections or {}).get(plain(i))) for i in ingredients}
+    meat, fish = bool(MEAT_RE.search(names)) or "meat" in shelved, bool(FISH_RE.search(names)) or "fish" in shelved
     return "both" if meat and fish else "meat" if meat else "fish" if fish else "vegetarian"
 
 
@@ -80,6 +82,7 @@ def recipes_in(folder):
     """The recipes in a library folder, Cookidoo copies included, and the files cook could not read (one bad file
     never stops planning or a search)."""
     found, broken = [], []
+    sections = {plain(n): section for section, lines in read_aisle(LIBRARY).items() for names in lines for n in names}
     for f in sorted((LIBRARY / folder).glob("*.cook")):
         ident = f"{folder}/{f.stem}"   # as plans link it: @./Pratos/Arroz de pato
         try:
@@ -91,7 +94,7 @@ def recipes_in(folder):
         tags = meta.get("tags") or []
         found.append({
             "source": "cookidoo" if meta.get("cookidoo") else "library", "id": ident, "cookidoo_id": meta.get("cookidoo"),
-            "name": f.stem, "url": page(ident), "protein": protein_of(ingredients, meta.get("protein")),
+            "name": f.stem, "url": page(ident), "protein": protein_of(ingredients, meta.get("protein"), sections),
             "minutes": meta.get("time"), "difficulty": meta.get("difficulty"), "servings": meta.get("servings"),
             "rating": next((r for r, t in RATINGS.items() if t in tags), None), "gathering": GATHERING in tags,
             "ingredients": ingredients, "tags": [t for t in tags if t != SYNC_TAG],
