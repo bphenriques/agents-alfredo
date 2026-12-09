@@ -27,7 +27,13 @@ BRAZILIAN = {
     "abacaxi": "ananás",
     "enquanto isso": "entretanto",
     "liquidificador": "liquidificadora",
-    "cebolinha verde": "cebolinho",
+    "cebolinha": "cebolinho",
+    "pimentão": "pimento",
+    "abobrinha": "curgete",
+    "carne moída": "carne picada",
+    "farinha de rosca": "pão ralado",
+    "fubá": "farinha de milho",
+    "sorvete": "gelado",
 }
 
 # Spoken and written numbers a quantity may come from, Portuguese and English.

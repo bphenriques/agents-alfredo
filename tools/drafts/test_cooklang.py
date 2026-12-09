@@ -149,6 +149,17 @@ def test_a_brazilian_word_is_a_check(tmp_path):
     ]
 
 
+def test_a_brazilian_phrase_is_one_check(tmp_path):
+    path = tmp_path / "T.cook"
+    path.write_text(
+        "---\nservings: 1\ntime: 5\ndifficulty: easy\n---\n\n@sal{}.\n\nJuntar a carne moída e a cebolinha verde.\n"
+    )
+    assert cooklang.lint(path) == [
+        "'cebolinha' is Brazilian: write 'cebolinho'",
+        "'carne moída' is Brazilian: write 'carne picada'",
+    ]
+
+
 def test_each_component_may_list_its_own_ingredients(tmp_path):
     path = tmp_path / "T.cook"
     path.write_text(
