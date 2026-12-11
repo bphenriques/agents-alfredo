@@ -62,10 +62,8 @@ in
     agent = {
       max_turns = 25;
       budget_warning_ratio = 0.8;
-      # "auto" briefs `acp`, `cli` and `tui` as a coding agent in a project (the workspace's AGENTS.md).
+      # "auto" briefs `cli` and `tui` as a coding agent in a project (the workspace's AGENTS.md).
       coding_context = "off";
-      # Appended to its prompt over ACP, whose one client is the desktop menu (quick-key's Ask).
-      platform_hints.acp = "You answer in the user's desktop menu, in a small box: keep answers short.";
     };
 
     # Otherwise hermes adds four prompt/resource wrapper tools per server, outside the allowlists.
@@ -74,9 +72,9 @@ in
     # No `search`: queries leave for a third-party engine and its results are untrusted text. Pages go through `fetch`.
     # No `todo`: a model takes its list for the user's tasks, which are the agenda's.
     # No `terminal` or `cronjob`: what the model reads can steer it, so it gets only these and the MCP servers.
-    # Every platform gets the same set, so a conversation moved keeps it. Unset, `acp` falls back to hermes' coding set
-    # and `cron` (jobs the owner schedules) to its full core set.
-    platform_toolsets = lib.genAttrs [ "api_server" "cli" "acp" "cron" ] (_: [ "memory" "session_search" "vision" "skills" ]);
+    # Every platform gets the same set, so a conversation moved keeps it. Unset, `cron` (jobs the owner
+    # schedules) falls back to its full core set.
+    platform_toolsets = lib.genAttrs [ "api_server" "cli" "cron" ] (_: [ "memory" "session_search" "vision" "skills" ]);
 
     skills = {
       # Read-only, so agent-created skills land in HERMES_HOME/skills.
