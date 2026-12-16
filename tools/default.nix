@@ -1,4 +1,4 @@
-# Alfredo's programs, tested on build. Each sits in its own folder, and recipes, language and server are the modules they share.
+# Alfredo's programs, tested on build. Each sits in its own folder, and cookbook, language and server are the modules they share.
 { pkgs, lib, facts, fin }:
 let
   inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars budgetRoot
@@ -10,7 +10,7 @@ let
 
   shared = name: values: pkgs.python3Packages.toPythonModule
     (pkgs.writeTextDir "${pkgs.python3.sitePackages}/${name}.py" (fill name values));
-  recipes = shared "recipes" { cook = lib.getExe pkgs.cook-cli; };
+  cookbook = shared "cookbook" { cook = lib.getExe pkgs.cook-cli; };
   language = shared "language" { };
   server = shared "server" { };
   mcp = [ server pkgs.python3Packages.mcp ];   # what an MCP server needs
@@ -33,16 +33,15 @@ let
   packaged = name: libraries: values: script name (libraries ++ [ (package name values) ]) "from ${name}.tools import main\n\nmain()\n";
 
   # On the state volume, writable: every refresh rotates the token.
-  cookidoo = packaged "cookidoo" [ recipes pkgs.python3Packages.cookidoo-api ] {
+  cookidoo = packaged "cookidoo" [ cookbook pkgs.python3Packages.cookidoo-api ] {
     tokenFile = "${stateRoot}/cookidoo-token.json"; library = "${recipesRoot}/library"; collection = cookidooCollection;
   };
-  meals = packaged "meals" (mcp ++ [ recipes language ]) {
+  recipes = packaged "recipes" (mcp ++ [ cookbook language ]) {
     library = "${recipesRoot}/library"; site = recipesUrl; cookidoo = lib.getExe cookidoo; inherit modelUrl rerankModel;
-    planFile = "${stateRoot}/meals-plan.json";
   };
-  # Drafts sit beside the library, so the site, plans and shopping lists never see them.
-  drafts = packaged "drafts" (mcp ++ [ recipes pkgs.python3Packages.recipe-scrapers ]) {
-    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; meals = lib.getExe meals; inherit modelUrl model speechUrl;
+  # Drafts sit beside the library, so the site and shopping lists never see them.
+  drafts = packaged "drafts" (mcp ++ [ cookbook pkgs.python3Packages.recipe-scrapers ]) {
+    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; inherit modelUrl model speechUrl;
     ytDlp = lib.getExe pkgs.yt-dlp; curl = lib.getExe pkgs.curl; magick = lib.getExe' pkgs.imagemagick "magick";
   };
   agenda = packaged "agenda" (mcp ++ [ language ] ++ (with pkgs.python3Packages; [ icalendar recurring-ical-events tzdata ])) {
@@ -54,5 +53,5 @@ let
   documents = program "documents" (mcp ++ [ language ]) { inherit paperlessUrl paperlessUser paperlessPasswordFile; };
 in
 {
-  inherit cookidoo meals drafts agenda budget documents;
+  inherit cookidoo recipes drafts agenda budget documents;
 }

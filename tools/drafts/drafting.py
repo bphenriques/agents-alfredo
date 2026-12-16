@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlparse
 
-from recipes import AISLE, aisle_names, read_aisle
+from cookbook import AISLE, aisle_names, read_aisle
 from server import Refused
 from drafts import config, cooklang, deadline, library, model, sources
 

@@ -87,12 +87,15 @@ async def my_week(api, span):
     return found
 
 
-async def schedule(api, add, remove):
-    """My week: [date, id] pairs to take out, then to put in."""
-    for day, recipe_id in remove:
-        await api.remove_recipe_from_calendar(date.fromisoformat(day), recipe_id)
-    for day, recipe_id in add:
+async def schedule(api, pairs):
+    """Put each [date, id] pair in My week."""
+    for day, recipe_id in pairs:
         await api.add_recipes_to_calendar(date.fromisoformat(day), [recipe_id])
+
+
+async def listed(api):
+    """The ids of the Cookidoo recipes on the shopping list."""
+    return {r.id for r in await api.get_shopping_list_recipes()}
 
 
 def item_of(i):
@@ -106,17 +109,11 @@ async def additional_items(api):
 
 
 async def shop(api, recipes, items):
-    """The shopping list: Cookidoo recipes with their own ingredients, then free-text items. Returns the items' ids."""
+    """The shopping list: Cookidoo recipes with their own ingredients, then free-text items."""
     if recipes:
         await api.add_ingredient_items_for_recipes(recipes)
-    return [i.id for i in await api.add_additional_items(items)] if items else []
-
-
-async def unshop(api, recipes, item_ids):
-    if recipes:
-        await api.remove_ingredient_items_for_recipes(recipes)
-    if item_ids:
-        await api.remove_additional_items(item_ids)
+    if items:
+        await api.add_additional_items(items)
 
 
 async def sign_in(email, password):

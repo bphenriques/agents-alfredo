@@ -1,8 +1,7 @@
-"""What Nix fills in: where the library, the plan and the programs meals talks to are."""
+"""What Nix fills in: where the library and its site are, and the programs and models recipes talks to."""
 
 from pathlib import Path
 
-PLAN = Path("@planFile@")
 LIBRARY = Path("@library@")
 SITE = "@site@"
 COOKIDOO = "@cookidoo@"

@@ -3,7 +3,7 @@
 import email.message
 import io
 
-from drafts import config, library
+from drafts import config
 
 NAMES = {
     "cebola": "cebola",
@@ -39,7 +39,6 @@ class Page(io.BytesIO):
 def make_library(tmp_path, monkeypatch, conf, **recipes):
     monkeypatch.setattr(config, "DRAFTS", tmp_path / "drafts")
     monkeypatch.setattr(config, "LIBRARY", tmp_path / "library")
-    monkeypatch.setattr(library, "relink", lambda old, new: 0)  # meals' own, tested there
     (config.LIBRARY / "config").mkdir(parents=True)
     (config.LIBRARY / "config" / "aisle.conf").write_text(conf)
     for name, body in recipes.items():

@@ -4,11 +4,11 @@ let
   inherit (facts) vaultRoot recipesRoot;
 
   tools = import ./tools { inherit pkgs lib facts fin; };
-  inherit (tools) meals drafts agenda budget documents;
+  inherit (tools) recipes drafts agenda budget documents;
 
   # The only skills offered besides the essential `hermes-agent`.
   skills = pkgs.linkFarm "alfredo-skills" {
-    meal-planning = ./skills/meal-planning;
+    recipes = ./skills/recipes;
     recipe-new = ./skills/recipe-new;
     recipe-import = ./skills/recipe-import;
     recipe-aisle = ./skills/recipe-aisle;
@@ -18,14 +18,14 @@ let
   };
 
   mcpServers = {
-    meals = { command = lib.getExe meals; args = [ "serve" ]; };
+    recipes = { command = lib.getExe recipes; args = [ "serve" ]; };
     agenda = { command = lib.getExe agenda; args = [ "serve" ]; };
     budget = { command = lib.getExe budget; args = [ "serve" ]; };
     documents = { command = lib.getExe documents; args = [ "serve" ]; };
     # The model and the downloads get 600s each, above hermes' default 300s per call.
     drafts = { command = lib.getExe drafts; args = [ "serve" ]; timeout = 660; };
 
-    # Read-only: recipes reach the library through `promote_draft` and the cookidoo sync. Search is meals'
+    # Read-only: recipes reach the library through `promote_draft` and the cookidoo sync. Search is recipes'
     # find_recipes, which knows aisle.conf's food names (cook's needs every word exactly, accents included).
     cook = {
       command = lib.getExe (pkgs.callPackage ./packages/cook-mcp.nix { });
@@ -46,7 +46,7 @@ let
   };
 in
 {
-  inherit (tools) cookidoo meals drafts agenda budget documents;
+  inherit (tools) cookidoo recipes drafts agenda budget documents;
 
   soul = builtins.readFile ./persona/SOUL.md;
   workspace = import ./tools/fill.nix { inherit lib; } ./persona/workspace.md { inherit vaultRoot; };

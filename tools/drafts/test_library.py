@@ -80,7 +80,7 @@ def test_aisle_joins_adds_and_never_names_a_product_twice(tmp_path, monkeypatch)
     assert library.missing(config.LIBRARY) == {}
 
 
-def test_promote_replaces_a_recipe_carries_its_photo_and_has_meals_relink_the_plans(tmp_path, monkeypatch):
+def test_promote_replaces_a_recipe_and_carries_its_photo(tmp_path, monkeypatch):
     make_library(
         tmp_path,
         monkeypatch,
@@ -88,20 +88,15 @@ def test_promote_replaces_a_recipe_carries_its_photo_and_has_meals_relink_the_pl
         **{"Pratos/Garlic toast": "---\nservings: 2\ntime: 10\ndifficulty: easy\n---\n\n@alho{1}."},
     )
     (config.LIBRARY / "Pratos" / "Garlic toast.jpg").write_bytes(b"jpg")
-    relinked = []
-    monkeypatch.setattr(
-        library, "relink", lambda old, new: relinked.append((library.ident(old), library.ident(new))) or 2
-    )
     (config.DRAFTS / "Pequeno-almoço").mkdir(parents=True)
     (config.DRAFTS / "Pequeno-almoço" / "Torrada de alho.cook").write_text(
         "---\nservings: 2\ntime: 10\ndifficulty: easy\n---\n\n@alho{1}.\n\nTorrar.\n"
     )
-    assert "and 2 plan(s) were relinked" in library.promote("Torrada de alho", "Garlic toast")
-    assert relinked == [("Pratos/Garlic toast", "Pequeno-almoço/Torrada de alho")]
+    assert "It replaces Pratos/Garlic toast, now drafts/Garlic toast.cook.old." in library.promote(
+        "Torrada de alho", "Garlic toast"
+    )
     assert sorted(
-        p.relative_to(config.LIBRARY).as_posix()
-        for p in config.LIBRARY.glob("*/*.*")
-        if p.parent.name not in ("plans", "config")
+        p.relative_to(config.LIBRARY).as_posix() for p in config.LIBRARY.glob("*/*.*") if p.parent.name != "config"
     ) == ["Pequeno-almoço/Torrada de alho.cook", "Pequeno-almoço/Torrada de alho.jpg"]
     moved = config.LIBRARY / "Pequeno-almoço" / "Torrada de alho.cook"
     assert (config.DRAFTS / "Garlic toast.cook.old").exists() and moved.with_suffix(".jpg").read_bytes() == b"jpg"

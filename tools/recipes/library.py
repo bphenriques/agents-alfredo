@@ -1,4 +1,4 @@
-"""Reading the recipe library: its dishes, their protein, finding them by words or by description, and rating them."""
+"""Reading the recipe library: its recipes, their protein, and finding them by words or by description."""
 
 import difflib
 import json
@@ -6,13 +6,11 @@ import re
 import subprocess
 import sys
 import urllib.request
-from datetime import date, timedelta
 from urllib.parse import quote
 
-from mcp.server.mcpserver.exceptions import ToolError
 from language import plain
-from recipes import SYNC_TAG, aisle_names, read, read_aisle
-from meals import config
+from cookbook import LEVELS, SYNC_TAG, aisle_names, read, read_aisle
+from recipes import config
 
 
 RERANK_TIMEOUT = 60  # seconds: the server may be swapping its models, which takes up to 40
@@ -90,10 +88,7 @@ SECTIONS = {"talho": "meat", "peixaria": "fish"}  # aisle.conf sections whose fo
 
 # What the tools return is shown to the user as it is, so its labels are the household's language.
 PROTEINS = {"meat": "carne", "fish": "peixe", "both": "carne e peixe", "vegetarian": "vegetariano", "unknown": "?"}
-COURSES = {"Pratos": "main", "Sopas": "soup"}  # the library folders the planner plans from
-RATINGS = {"liked": "favorita", "never": "nunca"}  # each rating's tag, which the Cookidoo sync keeps on its copies
-AVOID_RECENT = timedelta(14)  # a new plan avoids the dishes committed this long before it
-GATHERING = "grupos"  # a tag for dishes meant for guests, planned only when the user names one
+DIFFICULTIES = {"easy": "fácil", "medium": "fácil ou média", "hard": "qualquer dificuldade"}  # the hardest allowed
 
 
 def words(*terms):
@@ -123,7 +118,7 @@ def page(ident):
 
 def recipes_in(folder):
     """The recipes in a library folder, Cookidoo copies included, and the files cook could not read (one bad file
-    never stops planning or a search)."""
+    never stops a search)."""
     found, broken = [], []
     sections = {
         plain(n): plain(section or "")
@@ -132,7 +127,7 @@ def recipes_in(folder):
         for n in names
     }
     for f in sorted((config.LIBRARY / folder).glob("*.cook")):
-        ident = f"{folder}/{f.stem}"  # as plans link it: @./Pratos/Arroz de pato
+        ident = f"{folder}/{f.stem}"
         try:
             recipe = read(f)
         except subprocess.CalledProcessError:
@@ -142,17 +137,11 @@ def recipes_in(folder):
         tags = meta.get("tags") or []
         found.append(
             {
-                "source": "cookidoo" if meta.get("cookidoo") else "library",
                 "id": ident,
-                "cookidoo_id": meta.get("cookidoo"),
                 "name": f.stem,
-                "url": page(ident),
                 "protein": protein_of(ingredients, meta.get("protein"), sections),
                 "minutes": meta.get("time"),
                 "difficulty": meta.get("difficulty"),
-                "servings": meta.get("servings"),
-                "rating": next((r for r, t in RATINGS.items() if t in tags), None),
-                "gathering": GATHERING in tags,
                 "ingredients": ingredients,
                 "tags": [t for t in tags if t != SYNC_TAG],
             }
@@ -160,50 +149,23 @@ def recipes_in(folder):
     return found, broken
 
 
-def library():
-    """The soups and mains to plan from, and the files cook could not read."""
-    found = {"soup": [], "main": [], "broken": []}
-    for folder, course in COURSES.items():
-        here, broken = recipes_in(folder)
-        found[course] += here
-        found["broken"] += broken
-    return found
+def fits(r, max_minutes, difficulty, protein):
+    """Whether a recipe meets every limit given. A field the recipe lacks never meets one."""
+    if max_minutes and not (r["minutes"] and r["minutes"] <= max_minutes):
+        return False
+    if difficulty and not (r["difficulty"] in LEVELS and LEVELS.index(r["difficulty"]) <= LEVELS.index(difficulty)):
+        return False
+    return protein in (None, r["protein"])
 
 
-def recent(start):
-    """The dishes of the plans committed shortly before `start`, which a new plan avoids when it can."""
-    found = set()
-    for f in (config.LIBRARY / "plans").glob("*.menu"):
-        try:
-            begun = date.fromisoformat(f.stem)
-        except ValueError:
-            continue
-        if start - AVOID_RECENT <= begun < start:
-            found |= set(re.findall(r"@\./(.+?)\{", f.read_text()))
-    return found
-
-
-def dish(mains, name):
-    """The main dish the user named."""
-    try:
-        return find(mains, name)
-    except ToolError:
-        if any(plain(name) in plain(f.stem) for f in config.LIBRARY.rglob("*.cook")):
-            raise ToolError(
-                f"{name!r} is in the library but not planned as a main dish: the user moves it into "
-                "Pratos/, then ask again."
-            ) from None
-        raise
-
-
-def find(dishes, name):
-    """The one dish named `name`, or else the one whose name contains it."""
-    matches = [r for r in dishes if plain(r["name"]) == plain(name)] or [
-        r for r in dishes if plain(name) in plain(r["name"])
+def described(max_minutes, difficulty, protein):
+    """The limits as the user reads them: até 20 min, vegetariano."""
+    parts = [
+        max_minutes and f"até {max_minutes} min",
+        difficulty and DIFFICULTIES[difficulty],
+        protein and PROTEINS[protein],
     ]
-    if len(matches) != 1:
-        raise ToolError(f"{len(matches)} dishes match {name!r}: {[r['name'] for r in matches[:6]]}")
-    return matches[0]
+    return ", ".join(p for p in parts if p)
 
 
 def dictionary():
@@ -280,23 +242,3 @@ def closest(query, dishes):
         print(f"rerank: {e}", file=sys.stderr)
         return None
     return [dishes[x["index"]]["id"] for x in results if x["relevance_score"] >= CLOSE_ENOUGH]
-
-
-def retag(path, rating):
-    """Set a recipe's rating tag (None clears it), checked through cook so a frontmatter it cannot rewrite is left as
-    is."""
-    tags = read(path)["metadata"]["map"].get("tags") or []
-    want = [t for t in tags if t not in RATINGS.values()] + ([RATINGS[rating]] if rating else [])
-    text = path.read_text()
-    line = f"tags: {json.dumps(want, ensure_ascii=False)}"
-    new, found = re.subn(r"(?m)^tags:.*$", lambda _: line, text, count=1)
-    if not found:  # drafts write no tags, so the first rating adds the line
-        if not want:
-            return
-        new = re.sub(r"(?s)\A(---\n.*?\n)(---\n)", lambda m: f"{m[1]}{line}\n{m[2]}", text, count=1)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(new)
-    if read(tmp)["metadata"]["map"].get("tags") != want:
-        tmp.unlink()
-        raise ToolError(f"Could not set the tags of {path.stem}: the user edits its frontmatter by hand.")
-    tmp.replace(path)

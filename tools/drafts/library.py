@@ -6,9 +6,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from recipes import AISLE, CATEGORIES, COOK
+from cookbook import AISLE, CATEGORIES, COOK
 from server import Refused
-from drafts import config, cooklang, deadline
+from drafts import config, cooklang
 
 
 def named(base, name):
@@ -51,24 +51,6 @@ def promote_aisle():
     previous = f", the previous one as {AISLE}.bak" if backup else ""
     lacking = len(missing(config.LIBRARY))
     return f"Saved {AISLE} in {conf.parent}{previous}. {lacking} ingredients are still missing from it."
-
-
-def ident(path):
-    """A library recipe as plans link it: Pratos/Arroz de pato."""
-    return f"{path.parent.name}/{path.stem}"
-
-
-def relink(old, new):
-    """Point the meal plans at a library recipe that moved, through meals, which owns them, and say how many changed."""
-    return int(
-        subprocess.run(
-            [config.MEALS, "relink", ident(old), ident(new)],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=deadline.left(),
-        ).stdout
-    )
 
 
 def promote(name, replace=None):
@@ -118,13 +100,8 @@ def promote(name, replace=None):
     (config.LIBRARY / folder).mkdir(exist_ok=True)
     for f in saved:
         shutil.move(f, config.LIBRARY / folder / f.name)
-    where = config.LIBRARY / folder / draft.name
     lacking = [n for n, files in missing(config.LIBRARY).items() if f"{folder}/{draft.name}" in files]
     hint = f" Not in config/{AISLE}: {', '.join(lacking)}. `draft_aisle` drafts them." if lacking else ""
     if old:
-        try:
-            plans = relink(old, where) if ident(old) != ident(where) else 0
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise Refused(f"Saved {where}, but the plans still link {ident(old)}: relinking them failed.") from None
-        hint = f" It replaces {ident(old)}, now drafts/{old.stem}.cook.old, and {plans} plan(s) were relinked.{hint}"
+        hint = f" It replaces {old.parent.name}/{old.stem}, now drafts/{old.stem}.cook.old.{hint}"
     return f"Saved {' and '.join(f.name for f in saved)} in {config.LIBRARY / folder}.{hint}"

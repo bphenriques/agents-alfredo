@@ -5,7 +5,7 @@ import json
 import re
 import subprocess
 
-from recipes import PART, SYNC_TAG, UNITS, read, write
+from cookbook import PART, SYNC_TAG, UNITS, read, write
 from cookidoo import config
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from recipe_scrapers import scrape_html
-from recipes import CATEGORIES, LEVELS
+from cookbook import CATEGORIES, LEVELS
 from server import Refused
 from drafts import config, cooklang, deadline, model
 

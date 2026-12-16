@@ -1,4 +1,4 @@
-"""The recipe library's format (formatting.md), shared by meals, cookidoo and drafts."""
+"""The recipe library's format (formatting.md), shared by recipes, cookidoo and drafts."""
 
 import json
 import re

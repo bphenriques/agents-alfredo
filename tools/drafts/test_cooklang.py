@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import recipes
+import cookbook
 from drafts import config, cooklang, library, model
 from server import Refused
 
@@ -94,7 +94,7 @@ def test_cooklang_parses(tmp_path):
     assert "---\n\n> Check: sal: no quantity\n\n@cebola" in text
     Path(tmp_path, "Teste.cook").write_text(text)
     subprocess.run(
-        [recipes.COOK, "doctor", "validate", "--strict", "-b", str(tmp_path)], check=True, capture_output=True
+        [cookbook.COOK, "doctor", "validate", "--strict", "-b", str(tmp_path)], check=True, capture_output=True
     )
 
 
@@ -103,7 +103,7 @@ def test_cooklang_quotes_what_yaml_would_misread(tmp_path):
     assert 'author: "Receitas: rápidas"' in text
     Path(tmp_path, "Teste.cook").write_text(text)
     subprocess.run(
-        [recipes.COOK, "doctor", "validate", "--strict", "-b", str(tmp_path)], check=True, capture_output=True
+        [cookbook.COOK, "doctor", "validate", "--strict", "-b", str(tmp_path)], check=True, capture_output=True
     )
 
 

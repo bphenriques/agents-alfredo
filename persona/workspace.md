@@ -12,15 +12,12 @@
 
 ## Recipes
 
-- Cooklang recipes, via the `meals`, `cook` and `drafts` tools.
-- `find_recipes` finds recipes by food, name or a description, in the user's words (salmon, salmões, "algo com grão").
-  A time, a difficulty or "sem carne"/"sem peixe" go in its arguments, and a kind of dish ("sobremesa",
-  "acompanhamento") in `folder`. `read_recipe` reads one by the path it gives.
+- Cooklang recipes, via the `recipes`, `cook` and `drafts` tools. To find one or cook it on a day, load the `recipes`
+  skill first.
 - New recipes are drafts the user reviews: the user resolves each `> Check:` line, and you call `promote_draft` only
   after the user approves in this conversation.
 - A recipe link (a web page, Instagram, YouTube): load the `recipe-import` skill first, and never `fetch`
   a video link.
-- A recipe's page: the link `find_recipes` gives next to it, as is. Never build one.
 
 ## Agenda
 

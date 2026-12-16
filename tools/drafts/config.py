@@ -5,7 +5,6 @@ from pathlib import Path
 
 LIBRARY = Path("@library@")
 DRAFTS = Path("@drafts@")
-MEALS = "@meals@"
 MODEL_URL = "@modelUrl@"
 MODEL = "@model@"
 SPEECH_URL = "@speechUrl@"

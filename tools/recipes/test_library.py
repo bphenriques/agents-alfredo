@@ -1,8 +1,8 @@
 import pytest
 
-from meals import library, planner, week
+from recipes import library
 
-from .conftest import DISHES, WEEK, WORDS
+from .conftest import DISHES, WORDS
 
 
 @pytest.mark.parametrize(
@@ -31,39 +31,20 @@ def test_a_food_the_words_miss_counts_by_its_aisle_section():
     )  # the words still hold where the shelf says nothing
 
 
-def test_library_reads_the_fixtures():
-    found = library.library()
-    assert [r["name"] for r in found["soup"]] == ["Sopa de legumes"]
-    assert {r["name"]: r["protein"] for r in found["main"]} == {"Bacalhau com natas": "fish", "Frango assado": "meat"}
-    assert found["main"][0]["id"] == "Pratos/Bacalhau com natas"
-    assert found["main"][0]["url"] == "https://recipes.test/recipe/Pratos/Bacalhau%20com%20natas.html"
+def test_recipes_in_reads_a_folder():
+    found, broken = library.recipes_in("Pratos")
+    assert {r["name"]: r["protein"] for r in found} == {"Bacalhau com natas": "fish", "Frango assado": "meat"}
+    assert found[0]["id"] == "Pratos/Bacalhau com natas" and broken == []
 
 
-def test_groceries_sum_and_include_the_soups():
-    found = library.library()
-    p = planner.compose(WEEK[:4], found["soup"], found["main"], {}, {}, {}, set())  # both mains, two days each
-    cookidoo_recipes, items = week.groceries({"plan": p})
-    assert cookidoo_recipes == []
-    assert ("alho", "4 dentes") in items and ("cenoura", "2 unidades") in items  # leftovers are not shopped for twice
-
-
-def test_groceries_follow_the_library_s_cook_config(library_dir):
-    (library_dir / "Pratos" / "Puré.cook").write_text("---\nservings: 2\n---\n\n@batata{2}, @sal{}.\n\nCozer.\n")
-    (library_dir / "config").mkdir()
-    (library_dir / "config" / "aisle.conf").write_text("[legumes]\nbatata|batatas\n")
-    (library_dir / "config" / "pantry.conf").write_text("[despensa]\nalho = {}\nsal = {}\n")
-    found = library.library()
-    p = planner.compose(
-        WEEK[:3], found["soup"], [r for r in found["main"] if r["name"] in ("Frango assado", "Puré")], {}, {}, {}, set()
-    )
-    _, items = week.groceries({"plan": p})
-    assert ("batata", "2, 500 g") in items and not any(name in ("alho", "sal", "batatas") for name, _ in items)
-
-
-def test_an_unreadable_recipe_is_left_out_with_a_note(library_dir):
+def test_an_unreadable_recipe_is_left_out(library_dir):
     (library_dir / "Pratos" / "Frango assado.cook").chmod(0)
-    found = library.library()
-    assert found["broken"] == ["Pratos/Frango assado"] and [r["name"] for r in found["main"]] == ["Bacalhau com natas"]
+    found, broken = library.recipes_in("Pratos")
+    assert broken == ["Pratos/Frango assado"] and [r["name"] for r in found] == ["Bacalhau com natas"]
+
+
+def test_page_links_the_site():
+    assert library.page("Pratos/Bacalhau com natas") == "https://recipes.test/recipe/Pratos/Bacalhau%20com%20natas.html"
 
 
 @pytest.mark.parametrize(
@@ -103,11 +84,6 @@ def test_a_misspelt_word_is_corrected_to_the_closest_known_one(query, fixed):
 
 def test_sal_is_not_salmao():
     assert not library.holds({"name": "Peixe", "ingredients": ["salmão"]}, "sal", WORDS)
-
-
-def test_find_prefers_the_exact_name():
-    dishes = [{"name": "Arroz de Pato no forno"}, {"name": "Arroz de Pato"}]
-    assert library.find(dishes, "arroz de pato")["name"] == "Arroz de Pato"
 
 
 def test_an_aisle_section_counts_whatever_its_case(library_dir):

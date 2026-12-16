@@ -22,18 +22,18 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
 
 - `persona/`: the prompt files. `skills/`: Alfredo's runtime skills, not coding-agent ones.
 - A domain is a program in `tools/<name>/` and, when the model needs guidance, a skill in `skills/<name>/`. It reaches
-  only its own facts: meals the recipe library and plans, agenda the calendars.
+  only its own facts: recipes the recipe library, agenda the calendars.
 - A program is one domain, not one file. Its folder holds a module per concern (reading the library, composing a
   plan, the plan file), so each file's name says its intent, and the entry file keeps only the MCP tools and the command
   line. A module only one program uses stays in its folder. A program of several modules is a package: its folder
   installs as `<name>`, `<name>/tools.py` is the entry, and `<name>/config.py` holds what Nix fills in.
-- Modules of one program import each other as modules (`from meals import library`, then `library.page(...)`), so a
+- Modules of one program import each other as modules (`from recipes import library`, then `library.page(...)`), so a
   test that stubs a seam (the model, a fetch, the clock) replaces it once for every caller.
-- The plans are meals' and the calendars agenda's: another program changes them only through the owner's command
-  line, as drafts runs `meals relink`. The recipe library is shared, in the format `recipes.py` holds.
+- The calendars are agenda's: another program changes them only through the owner's command line. The recipe library
+  is shared, in the format `cookbook.py` holds.
 - A domain's program is an MCP server: `server(name)` gives it `mcp` and the `tool` decorator, and `<name> serve` runs
   it. Any other command is for another program or the operator.
-- What programs share is a module, never an import of another program: `tools/recipes/recipes.py` holds the library
+- What programs share is a module, never an import of another program: `tools/cookbook/cookbook.py` holds the library
   format, `tools/language/language.py` the household's words (days, times, labels), `tools/server/server.py` how a tool
   replies.
 - Programs keep standard values (ISO dates, iCalendar, Cooklang) and talk to each other in them. Only replies speak
