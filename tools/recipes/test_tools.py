@@ -41,6 +41,13 @@ def test_find_recipes_lists_those_named_first(library_dir):
     )  # the reranker is offline here
 
 
+def test_find_recipes_says_how_many_recipes_it_could_not_read(library_dir):
+    (library_dir / "Pratos" / "Bacalhau com natas.cook").chmod(0)
+    assert asyncio.run(tools.find_recipes("frango")) == (
+        "1 receita(s):\n" + page("Pratos/Frango assado") + "\n1 receita(s) com erro ficaram de fora."
+    )
+
+
 def test_a_description_returns_the_closest_recipes_and_says_so(library_dir, reranker):
     _, scores = reranker
     scores |= {"Sopa de legumes": 0.9, "Frango assado": 0.6, "Bolo de iogurte": 0.2}  # the cake is below the bar

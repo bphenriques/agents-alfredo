@@ -23,6 +23,12 @@ def test_changes_refuse_the_past_and_words_that_are_no_day(calendars_dir):
         run(tools.add_event("X", "breve"))
 
 
+def test_a_missing_default_calendar_is_said(calendars_dir, monkeypatch):
+    monkeypatch.setattr(config, "DEFAULT", "gone")
+    assert run(tools.add_event("X", "quinta")) == "Falta a pasta do calendário principal (gone): nada mudou."
+    assert synced == []
+
+
 def test_list_events_merges_calendars_and_tasks(calendars_dir):
     assert run(tools.list_events("quinta")) == (
         "qui 19/11\n- 07:00–08:00 Ginásio\n- 15:00–16:00 Dentista (Rua Augusta 120)\n"

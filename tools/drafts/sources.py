@@ -164,10 +164,7 @@ def from_video(url):
         )
     transcript = heard.stdout.strip() if heard and heard.returncode == 0 else ""
     heard_text = f"Caption:\n{caption or '(none)'}\n\nTranscript:\n{transcript or '(no speech)'}"
-    try:
-        recipe = from_text(heard_text)
-    except Refused:  # what the video said, so the user sees why
-        raise Refused(f"No recipe here.\n\n{heard_text}") from None
+    recipe = from_text(heard_text)
     if heard is None:
         recipe["notes"].append("the video has no audio: only the caption was read")
     elif heard.returncode != 0:

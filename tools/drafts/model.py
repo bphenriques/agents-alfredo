@@ -4,6 +4,7 @@ import json
 import urllib.error
 import urllib.request
 
+from mcp.server.mcpserver.exceptions import ToolError
 from drafts import config, deadline
 
 
@@ -48,4 +49,8 @@ def ask_model(prompt, schema):
         f"{config.MODEL_URL}/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=deadline.left()) as r:
-        return json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
+        reply = r.read()
+    try:
+        return json.loads(json.loads(reply)["choices"][0]["message"]["content"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise ToolError(f"The drafting model gave no usable answer: {reply[:200]!r}. Try again.") from None

@@ -3,7 +3,8 @@
 import re
 from urllib.parse import urlparse
 
-from cookbook import AISLE, aisle_names, read_aisle
+from mcp.server.mcpserver.exceptions import ToolError
+from cookbook import AISLE, CATEGORIES, aisle_names, read_aisle
 from server import Refused
 from drafts import config, cooklang, deadline, library, model, sources
 
@@ -11,13 +12,16 @@ from drafts import config, cooklang, deadline, library, model, sources
 def new(url, text, name=None, category=None):
     if url and urlparse(url).scheme not in ("http", "https"):  # urllib would read a file:// one
         raise Refused(f"{url} is not a web address.")
+    host = urlparse(url or "").hostname or ""
     if text:
         recipe = sources.from_text(text)
-    elif (urlparse(url).hostname or "").removeprefix("www.").endswith(sources.VIDEO_HOSTS):
+    elif any(host == h or host.endswith(f".{h}") for h in sources.VIDEO_HOSTS):
         recipe = sources.from_video(url)
     else:
         recipe = sources.from_page(url)
     recipe |= {"url": url} | {k: v for k, v in (("name", name), ("category", category)) if v}
+    if recipe["category"] not in CATEGORIES:
+        raise ToolError(f"The model gave the category {recipe['category']!r}, not one of the library's: try again.")
     translated = cooklang.translate(recipe, keep_name=bool(name))
     name = re.sub(r'[/\\:*?"<>|]', "", recipe["name"]).strip() or "Receita"
     name = name[0].upper() + name[1:]

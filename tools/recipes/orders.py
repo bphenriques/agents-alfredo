@@ -14,7 +14,8 @@ from server import Refused
 from recipes import config
 
 
-COOKIDOO_TIMEOUT = 120  # seconds: a hung network must not hang the chat
+# seconds: a hung network must not hang the chat. sync fetches every photo, and hermes cuts a call at 300 s.
+COOKIDOO_TIMEOUT = {"add": 120, "sync": 280}
 
 
 def today():
@@ -30,10 +31,10 @@ async def cookidoo(*args, order=None):
             input=order and json.dumps(order),
             capture_output=True,
             text=True,
-            timeout=COOKIDOO_TIMEOUT,
+            timeout=COOKIDOO_TIMEOUT[args[0]],
         )
     except subprocess.TimeoutExpired:
-        raise ToolError(f"cookidoo {args[0]}: no answer from Cookidoo in {COOKIDOO_TIMEOUT} s") from None
+        raise ToolError(f"cookidoo {args[0]}: no answer from Cookidoo in {COOKIDOO_TIMEOUT[args[0]]} s") from None
     if done.returncode:
         raise ToolError(done.stderr.strip().splitlines()[-1] if done.stderr.strip() else f"cookidoo {args[0]} failed")
     return json.loads(done.stdout)
@@ -42,6 +43,8 @@ async def cookidoo(*args, order=None):
 def recipe(name):
     """The library file of a recipe: its path as find_recipes gives it, or a name only one recipe has."""
     path = config.LIBRARY / f"{name}.cook"
+    if not path.resolve().is_relative_to(config.LIBRARY.resolve()):
+        raise ToolError(f"{name!r} is not in the recipe library: call find_recipes and pass the path it gives.")
     if path.is_file():
         return path
     found = [f for f in sorted(config.LIBRARY.glob("*/*.cook")) if plain(f.stem) == plain(name)]

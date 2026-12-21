@@ -12,6 +12,12 @@ def test_a_recipe_is_found_by_its_path_or_its_name_alone(library_dir):
         orders.recipe("Frango")
 
 
+def test_a_recipe_outside_the_library_is_refused(library_dir):
+    (library_dir.parent / "outside.cook").write_text("@sal{}.\n")
+    with pytest.raises(ToolError, match="is not in the recipe library"):
+        orders.recipe("../outside")
+
+
 def test_a_day_is_today_or_later(monday):
     assert orders.day("quarta") == "2026-10-28"
     assert orders.day("hoje") == "2026-10-26"

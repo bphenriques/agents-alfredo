@@ -26,7 +26,10 @@ def calendars():
 
 def pick_calendar(name):
     if name is None:
-        return next(c for c in calendars() if c[0].name == config.DEFAULT)
+        default = [c for c in calendars() if c[0].name == config.DEFAULT]
+        if not default:
+            raise Refused(f"Falta a pasta do calendário principal ({config.DEFAULT}): nada mudou.")
+        return default[0]
     found = [c for c in calendars() if matches(name, c[1])]
     if len(found) != 1:
         raise ToolError(
@@ -83,12 +86,12 @@ def delete(path):
 
 
 def sync():
-    """In the background: the reply never waits on the network, and a failed sync leaves it to the timer."""
+    """In the background: the reply never waits on the network, and a failed sync leaves it to the timer. Its stderr
+    is the server's, so a failure reaches the log. Its stdout would corrupt the MCP stream."""
     subprocess.Popen(
         [config.SYNC],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
 

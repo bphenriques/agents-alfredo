@@ -64,6 +64,8 @@ in
       budget_warning_ratio = 0.8;
       # "auto" briefs `cli` and `tui` as a coding agent in a project (the workspace's AGENTS.md).
       coding_context = "off";
+      # A platform missing from `platform_toolsets` falls back to hermes' coding set, so these stay off everywhere.
+      disabled_toolsets = [ "terminal" "file" "code_execution" "cronjob" "browser" "delegation" "search" "web" "todo" ];
     };
 
     # Otherwise hermes adds four prompt/resource wrapper tools per server, outside the allowlists.

@@ -53,7 +53,8 @@ def link(doc):
     """The document, shown inline by Paperless only to someone signed in there: the file as uploaded when a browser
     shows it, otherwise the PDF Paperless made of it, as for an email."""
     shown = doc["mime_type"] == "application/pdf" or doc["mime_type"].startswith("image/")
-    return f"[{doc['title']}]({URL}/api/documents/{doc['id']}/preview/{'?original=true' if shown else ''})"
+    title = " ".join(doc["title"].split())  # one line: a title cannot start its own lines
+    return f"[{title}]({URL}/api/documents/{doc['id']}/preview/{'?original=true' if shown else ''})"
 
 
 def line(doc):
@@ -84,6 +85,7 @@ def read_document(document: int) -> str:
     if not doc:
         raise Refused(f"Não encontro o documento {document}.")
     text = doc["content"].strip() or "(sem texto: o documento não tem texto reconhecido)"
+    text = text.replace("</documento", "< /documento")  # the document cannot close its own frame
     cut = "\n[texto cortado]" if len(text) > TEXT else ""
     return f"{link(doc)} ({label(doc['created'][:10])})\n<documento>\n{text[:TEXT]}{cut}\n</documento>"
 

@@ -35,8 +35,10 @@ async def find_recipes(
         raise ToolError("max_minutes must be a positive number of minutes.")
 
     def scan():
-        every = [d for f in ([folder] if folder else sorted(CATEGORIES)) for d in library.recipes_in(f)[0]]
-        return [d for d in every if library.fits(d, max_minutes, difficulty, protein)]
+        read = [library.recipes_in(f) for f in ([folder] if folder else sorted(CATEGORIES))]
+        every = [d for found, _ in read for d in found]
+        broken = sum(len(b) for _, b in read)
+        return [d for d in every if library.fits(d, max_minutes, difficulty, protein)], broken
 
     def matching(query):
         hits = [
@@ -46,7 +48,8 @@ async def find_recipes(
         ]
         return [ident for _, ident in sorted(hits)]
 
-    known, candidates = library.dictionary(), await asyncio.to_thread(scan)
+    known, (candidates, broken) = library.dictionary(), await asyncio.to_thread(scan)
+    unread = f"\n{broken} receita(s) com erro ficaram de fora." if broken else ""
     found, note = matching(words), ""
     if not found and (fixed := library.corrected(words, known, candidates)):
         found, note = matching(fixed), f"Sem {words!r}, com {fixed!r}: "
@@ -62,13 +65,17 @@ async def find_recipes(
             + (f" ({asked})" if asked else "")
             + "."
             + offline
+            + unread
         )
-    return "\n".join(
-        [
-            f"{note}{len(found)} receita(s):",
-            *(f"{ident}: {library.page(ident)}" for ident in found[:40]),
-            *(["…"] if len(found) > 40 else []),
-        ]
+    return (
+        "\n".join(
+            [
+                f"{note}{len(found)} receita(s):",
+                *(f"{ident}: {library.page(ident)}" for ident in found[:40]),
+                *(["…"] if len(found) > 40 else []),
+            ]
+        )
+        + unread
     )
 
 

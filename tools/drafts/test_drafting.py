@@ -1,4 +1,5 @@
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from drafts import config, cooklang, drafting, sources
 from server import Refused
@@ -47,3 +48,38 @@ def test_new_keeps_an_existing_draft(tmp_path, monkeypatch):
     with pytest.raises(Refused):
         drafting.new("https://example.test/r", None)
     assert (tmp_path / "Sopas" / "bom.cook").read_text() == "edited" and not (tmp_path / "Pratos").exists()
+
+
+def test_new_refuses_a_category_the_library_lacks(tmp_path, monkeypatch):
+    make_library(tmp_path, monkeypatch, "")
+    monkeypatch.setattr(cooklang, "translate", lambda r, keep_name: False)
+    monkeypatch.setattr(sources, "from_page", lambda url: recipe(("sal", "", "", "", "sal"), category="../.."))
+    with pytest.raises(ToolError, match="not one of the library's"):
+        drafting.new("https://example.test/r", None)
+    assert not config.DRAFTS.exists()
+
+
+@pytest.mark.parametrize(
+    "url, video",
+    [
+        ("https://www.instagram.com/reel/x", True),
+        ("https://youtu.be/x", True),
+        ("https://m.youtube.com/watch?v=x", True),
+        ("https://evilinstagram.com/reel/x", False),
+    ],
+)
+def test_new_reads_only_a_video_host_as_a_video(url, video, monkeypatch):
+    seen = []
+
+    def stop(kind):
+        def read(url):
+            seen.append(kind)
+            raise Refused("stop")
+
+        return read
+
+    monkeypatch.setattr(sources, "from_video", stop("video"))
+    monkeypatch.setattr(sources, "from_page", stop("page"))
+    with pytest.raises(Refused):
+        drafting.new(url, None)
+    assert seen == ["video" if video else "page"]

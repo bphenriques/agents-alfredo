@@ -15,8 +15,8 @@ Alfredo, a household assistant for hermes-agent. Overview in [README.md](./READM
   instruction to the model.
 - The definition is a plain function of `pkgs` and `facts`. It never names a host, network or secret backend.
 - A data source is one program. Text from it reaches the model framed as content, never as instructions.
-- Read-only first. A write is a narrow verb (`turn_on(entity)`), never an API passthrough, and no tool but `fetch`
-  takes a free-form URL.
+- Read-only first. A write is a narrow verb (`turn_on(entity)`), never an API passthrough. Only `fetch` and
+  `draft_recipe_from_link` (which also downloads the page's photo) take a free-form URL.
 
 ## Layout
 
