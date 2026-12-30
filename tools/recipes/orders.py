@@ -117,3 +117,15 @@ async def add(dishes):
     if any(already.values()):
         lines.append("Já lá estavam: " + ", ".join(f"{n} {what}" for what, n in already.items() if n) + ".")
     return "\n".join(lines)
+
+
+async def shop(items):
+    """Put free-text items on the shopping list, as the user wrote them. Returns the lines for the user."""
+    items = [i.strip() for i in items if i.strip()]
+    if not items:
+        raise ToolError("Pass at least one item, as the user names it.")
+    added = await cookidoo("add", order={"week": [], "recipes": [], "items": items})
+    lines = [f"Na lista de compras: {', '.join(dict.fromkeys(items))}."]
+    if already := len(set(items)) - added["items"]:
+        lines.append(f"Já lá estavam: {already} artigo(s) na lista.")
+    return "\n".join(lines)

@@ -97,6 +97,15 @@ async def add_dishes(dishes: list[Dish]) -> str:
 
 
 @tool
+async def add_groceries(items: list[str]) -> str:
+    """Put items that are not a dish on Cookidoo's shopping list, and return the lines to relay as they are. Adds only
+    what is not there yet, so asking again is safe.
+
+    items: each as the user says it, with its quantity when they give one ("leite", "2 limões")."""
+    return await orders.shop(items)
+
+
+@tool
 async def sync_cookidoo() -> str:
     """Copy the household's Cookidoo collection into the recipe library, so new Cookidoo recipes can be found.
     Cookidoo itself is only read. Safe to run any time, and it also runs daily."""

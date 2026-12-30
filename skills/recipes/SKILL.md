@@ -1,7 +1,7 @@
 ---
 name: recipes
-description: Find recipes in the library, put dishes in Cookidoo's My week and their groceries on the shopping list.
-version: 6.0.0
+description: Find recipes in the library, put dishes in Cookidoo's My week and their groceries, or loose items, on the shopping list.
+version: 6.1.0
 metadata:
   hermes:
     category: productivity
@@ -25,6 +25,7 @@ A tool error is for you, not the user: do what it says, and ask the user only wh
 | a food, a name or a description: "salmão", "algo com grão", "uma sopa rápida" | `find_recipes` with their words. A time, a difficulty or "sem carne"/"sem peixe" go in its arguments, a kind of dish ("sobremesa", "acompanhamento") in `folder` |
 | how to make one | `read_recipe` with the path `find_recipes` gave |
 | "faz X na quarta", "quinta fazemos X", "põe X nas compras" | `find_recipes` for each dish it does not have a path for yet, then one `add_dishes` with every dish, each with the day the user named |
+| groceries that are not a dish: "põe leite e 2 limões nas compras" | one `add_groceries` with every item as they said it |
 | a Cookidoo recipe is missing, "sincroniza o Cookidoo" | `sync_cookidoo` |
 
 A recipe's page is the link `find_recipes` gives next to it, as is. Never build one.

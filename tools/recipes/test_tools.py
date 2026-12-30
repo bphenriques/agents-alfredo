@@ -116,6 +116,18 @@ def test_asking_again_says_what_was_there_already(library_dir, fake_cookidoo, mo
     assert said.endswith("Já lá estavam: 1 prato(s) no My week, 1 receita(s) na lista, 2 artigo(s) na lista.")
 
 
+def test_loose_groceries_go_to_the_shopping_list_as_said(fake_cookidoo):
+    order = fake_cookidoo(items=1)
+    said = asyncio.run(tools.add_groceries(["leite", " 2 limões ", "", "leite"]))
+    assert order() == {"week": [], "recipes": [], "items": ["leite", "2 limões", "leite"]}
+    assert said == "Na lista de compras: leite, 2 limões.\nJá lá estavam: 1 artigo(s) na lista."
+
+
+def test_no_groceries_is_an_error_for_the_model(fake_cookidoo):
+    with pytest.raises(ToolError, match="at least one item"):
+        asyncio.run(tools.add_groceries([" "]))
+
+
 def test_cookidoo_unreachable_reaches_the_model(library_dir, fake_cookidoo, tmp_path):
     fake_cookidoo()
     (tmp_path / "fail").touch()
@@ -130,4 +142,4 @@ def test_the_server_starts_and_offers_its_tools():
             await session.initialize()
             return {t.name for t in (await session.list_tools()).tools}
 
-    assert asyncio.run(listed()) == {"find_recipes", "add_dishes", "sync_cookidoo"}
+    assert asyncio.run(listed()) == {"find_recipes", "add_dishes", "add_groceries", "sync_cookidoo"}
