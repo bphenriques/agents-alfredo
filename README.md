@@ -11,7 +11,6 @@ Small local models are unreliable at composing structured output, so the code co
 | [recipes](./skills/recipes/SKILL.md) | Finds recipes in the library, and puts dishes in Cookidoo's My week and their groceries on its shopping list |
 | [recipe-import](./skills/recipe-import/SKILL.md) | Drafts a recipe from a web page or video into the library |
 | [recipe-new](./skills/recipe-new/SKILL.md) | Drafts a recipe the user describes |
-| [recipe-aisle](./skills/recipe-aisle/SKILL.md) | Completes the shopping list's sections and ingredient names |
 | [agenda](./skills/agenda/SKILL.md) | Lists, adds, changes and removes calendar events and tasks |
 | [budget](./skills/budget/SKILL.md) | Answers budget questions and changes rows, through [fin](https://github.com/bphenriques/obsidian-fin-budgeting) |
 | [documents](./skills/documents/SKILL.md) | Finds and reads the documents shared with it in [Paperless-ngx](https://docs.paperless-ngx.com), read-only |

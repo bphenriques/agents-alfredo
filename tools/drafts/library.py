@@ -4,7 +4,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 
 from cookbook import AISLE, CATEGORIES, COOK
 from server import Refused
@@ -33,29 +32,7 @@ def missing(base):
     return found
 
 
-def promote_aisle():
-    draft, conf = config.DRAFTS / AISLE, config.LIBRARY / "config" / AISLE
-    if not draft.exists():
-        raise Refused(f"No draft {draft}")
-    with tempfile.TemporaryDirectory() as tmp:  # cook reads config/aisle.conf from the folder it runs in
-        Path(tmp, "config").mkdir()
-        shutil.copy(draft, Path(tmp, "config", AISLE))
-        checked = subprocess.run([COOK, "doctor", "aisle"], cwd=tmp, capture_output=True, text=True)
-    if checked.returncode != 0:
-        raise Refused(f"The draft has issues, fix them first:\n{checked.stdout}{checked.stderr}")
-    backup = conf.exists()
-    if backup:
-        shutil.copyfile(conf, conf.with_name(f"{AISLE}.bak"))  # the share refuses chmod, which shutil.copy does
-    conf.parent.mkdir(exist_ok=True)
-    shutil.move(draft, conf)
-    previous = f", the previous one as {AISLE}.bak" if backup else ""
-    lacking = len(missing(config.LIBRARY))
-    return f"Saved {AISLE} in {conf.parent}{previous}. {lacking} ingredients are still missing from it."
-
-
 def promote(name, replace=None):
-    if name == AISLE:
-        return promote_aisle()
     if len(found := named(config.DRAFTS, name)) != 1:
         raise Refused(
             f"{len(found)} drafts are called {name}: name its folder too"
@@ -101,7 +78,7 @@ def promote(name, replace=None):
     for f in saved:
         shutil.move(f, config.LIBRARY / folder / f.name)
     lacking = [n for n, files in missing(config.LIBRARY).items() if f"{folder}/{draft.name}" in files]
-    hint = f" Not in config/{AISLE}: {', '.join(lacking)}. `draft_aisle` drafts them." if lacking else ""
+    hint = f" Not in config/{AISLE}: {', '.join(lacking)}." if lacking else ""
     if old:
         hint = f" It replaces {old.parent.name}/{old.stem}, now drafts/{old.stem}.cook.old.{hint}"
     return f"Saved {' and '.join(f.name for f in saved)} in {config.LIBRARY / folder}.{hint}"

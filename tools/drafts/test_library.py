@@ -1,6 +1,6 @@
 import pytest
 
-from drafts import config, cooklang, drafting, library, model
+from drafts import config, cooklang, library
 from server import Refused
 
 from .conftest import make_library, recipe
@@ -50,34 +50,6 @@ def test_promote_moves_draft_and_photo(tmp_path, monkeypatch):
 def test_missing_reads_cook_doctor(tmp_path, monkeypatch):
     make_library(tmp_path, monkeypatch, "[laticínios]\nbutter\n", **{"Pratos/T": "@butter{1%g}, @pancetta{2%g}."})
     assert library.missing(config.LIBRARY) == {"pancetta": ["Pratos/T.cook"]}
-
-
-def test_aisle_joins_adds_and_never_names_a_product_twice(tmp_path, monkeypatch):
-    make_library(
-        tmp_path,
-        monkeypatch,
-        "[legumes]\ncebola|cebolas\n\n[mercearia]\nsal\n",
-        **{"Pratos/T": "@onion{1}, @pancetta{2%g}, @sal{}."},
-    )
-    monkeypatch.setattr(
-        model,
-        "ask_model",
-        lambda prompt, schema: {
-            "items": [
-                {"name": "onion", "section": "legumes", "joins": "cebola", "names": ["onions", "cebola"]},
-                {"name": "pancetta", "section": "mercearia", "joins": "", "names": ["sal"]},
-            ]
-        },
-    )
-    drafting.aisle()
-    assert (
-        config.DRAFTS / "aisle.conf"
-    ).read_text() == "[legumes]\ncebola|cebolas|onion|onions\n\n[mercearia]\nsal\npancetta\n"
-    library.promote("aisle.conf")
-    assert (
-        config.LIBRARY / "config" / "aisle.conf.bak"
-    ).read_text() == "[legumes]\ncebola|cebolas\n\n[mercearia]\nsal\n"
-    assert library.missing(config.LIBRARY) == {}
 
 
 def test_promote_replaces_a_recipe_and_carries_its_photo(tmp_path, monkeypatch):

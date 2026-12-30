@@ -30,6 +30,5 @@ A tool error is for you, not the user: do what it says, and ask the user only wh
    Passos: <the steps>.
    ```
 4. Relay its reply exactly as returned.
-5. When the user approves, `promote_draft` with the name, and relay its reply. If it names ingredients missing from
-   `config/aisle.conf`, offer the `recipe-aisle` skill.
+5. When the user approves, `promote_draft` with the name, and relay its reply.
 6. If it is for a day, `add_dishes` with that day and the recipe's path.

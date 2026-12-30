@@ -23,5 +23,4 @@ A tool error is for you, not the user: do what it says, and ask the user only wh
    - "A draft … exists already": relay it. The user reviews it, or deletes it to start over.
 2. Relay its reply exactly as returned. You may show the photo. If a check says the caption links to a recipe page,
    offer to draft from that page instead.
-3. When the user approves, `promote_draft` with the draft's name, and relay its reply. If it names ingredients
-   missing from `config/aisle.conf`, offer the `recipe-aisle` skill.
+3. When the user approves, `promote_draft` with the draft's name, and relay its reply.

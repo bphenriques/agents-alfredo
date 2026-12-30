@@ -46,16 +46,9 @@ def draft_recipe_from_text(text: str, name: str, category: Literal[CATEGORIES]) 
 
 
 @tool
-def draft_aisle() -> str:
-    """Draft config/aisle.conf, the shopping list's sections and ingredient names, with the ingredients it lacks.
-    Takes minutes. Returns what changed, to relay as is."""
-    return attempt(drafting.aisle)
-
-
-@tool
 def promote_draft(name: str, replace: str | None = None) -> str:
-    """Move the reviewed draft `name`, or `aisle.conf`, into the library, replacing the library recipe `replace` if
-    given. Only after the user approves it in this conversation. Returns what it saved or why not, to relay as is."""
+    """Move the reviewed draft `name` into the library, replacing the library recipe `replace` if given. Only after
+    the user approves it in this conversation. Returns what it saved or why not, to relay as is."""
     return attempt(library.promote, name, replace)
 
 

@@ -1,12 +1,12 @@
-"""Making drafts: a recipe from a link or the user's words, and aisle.conf with what it lacks."""
+"""Making drafts: a recipe from a link or the user's words."""
 
 import re
 from urllib.parse import urlparse
 
 from mcp.server.mcpserver.exceptions import ToolError
-from cookbook import AISLE, CATEGORIES, aisle_names, read_aisle
+from cookbook import AISLE, CATEGORIES, aisle_names
 from server import Refused
-from drafts import config, cooklang, deadline, library, model, sources
+from drafts import config, cooklang, library, sources
 
 
 def new(url, text, name=None, category=None):
@@ -63,74 +63,3 @@ def new(url, text, name=None, category=None):
     else:
         lines.append("Nothing to check.")
     return "\n".join(lines + ["", "Approve it to move it into the library."])
-
-
-def aisle():
-    """Draft config/aisle.conf with every ingredient it lacks, each in a section with its other names."""
-    sections = read_aisle(config.LIBRARY)
-    groups = [g for gs in sections.values() for g in gs]
-    known, firsts = {n.lower() for g in groups for n in g}, {g[0]: g for g in groups}
-    lacking, joined, added = sorted(library.missing(config.LIBRARY)), [], 0
-    for i in range(0, len(lacking), 20):
-        if deadline.left() < 120:  # a batch takes up to a minute: what is left stays unplaced, for the next run
-            break
-        batch = [n for n in lacking[i : i + 20] if n.lower() not in known]
-        listing = "\n".join(f"[{s}] " + "; ".join("|".join(g) for g in gs) for s, gs in sections.items() if s)
-        reply = model.ask_model(
-            f"A shopping list's sections, each with its products (a product's names joined by |):\n{listing}\n\n"
-            "For each ingredient below give its section; `names`, every name a shop sells it under: singular and "
-            "plural, in Portuguese and in English; and `joins`, the first name of a product above only when it is the "
-            'very same item under another name, else "". A kind, a form or a dish is another product: sal marinho '
-            "is not sal, cayenne pepper is not pimenta, cooking oil is not azeite, pickled onions are not cebola, "
-            "mashed potato is not batata.\nIngredients:\n" + "\n".join(f"- {n}" for n in batch),
-            {
-                "type": "object",
-                "required": ["items"],
-                "properties": {
-                    "items": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["name", "section", "joins", "names"],
-                            "properties": {
-                                "name": {"type": "string"},
-                                "section": {"enum": [s for s in sections if s]},
-                                "joins": {"type": "string"},
-                                "names": {"type": "array", "minItems": 2, "items": {"type": "string"}},
-                            },
-                        },
-                    }
-                },
-            },
-        )
-        for x in reply["items"]:
-            if x["name"] not in batch:
-                continue
-            names = []
-            for n in (n.strip() for n in [x["name"], *x["names"]]):
-                if n and n.lower() not in known:
-                    names.append(n)
-                    known.add(n.lower())
-            if not names:
-                continue
-            if group := firsts.get(x["joins"]):
-                group += names
-                joined.append(f"{group[0]}: + {', '.join(names)}")
-            else:
-                sections[x["section"]].append(names)
-                added += 1
-    unplaced = [n for n in lacking if n.lower() not in known]
-    config.DRAFTS.mkdir(exist_ok=True)
-    blocks = [
-        ("" if s is None else f"[{s}]\n") + "\n".join("|".join(g) for g in gs) for s, gs in sections.items() if s or gs
-    ]
-    (config.DRAFTS / AISLE).write_text("\n\n".join(blocks) + "\n")
-    lines = [f"Drafted drafts/{AISLE}: {added} new products, {len(joined)} joined to existing ones."]
-    if joined:
-        lines += ["Joined, so check these: a wrong join merges two products in the shopping list."]
-        lines += [f"- {j}" for j in joined]
-    if unplaced:
-        lines.append(
-            f"Not placed: {', '.join(unplaced)}. After this draft is promoted, `draft_aisle` tries them again."
-        )
-    return "\n".join(lines + ["", f"Review the file, then approve it to replace config/{AISLE}."])

@@ -11,7 +11,6 @@ let
     recipes = ./skills/recipes;
     recipe-new = ./skills/recipe-new;
     recipe-import = ./skills/recipe-import;
-    recipe-aisle = ./skills/recipe-aisle;
     agenda = ./skills/agenda;
     budget = ./skills/budget;
     documents = ./skills/documents;
