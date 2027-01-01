@@ -67,6 +67,9 @@ in
       disabled_toolsets = [ "terminal" "file" "code_execution" "cronjob" "browser" "delegation" "search" "web" "todo" ];
     };
 
+    # Without `cronjob` it has nothing to schedule with; off so it does not offer jobs either.
+    cron.proactive = false;
+
     # Otherwise hermes adds four prompt/resource wrapper tools per server, outside the allowlists.
     mcp_servers = lib.mapAttrs (_: _: { tools = { resources = false; prompts = false; }; }) mcpServers;
 
