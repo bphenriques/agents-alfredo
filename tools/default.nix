@@ -1,7 +1,7 @@
 # Alfredo's programs, tested on build. Each sits in its own folder, and cookbook, language and server are the modules they share.
 { pkgs, lib, facts, fin }:
 let
-  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechUrl calendarsRoot defaultCalendar syncCalendars budgetRoot
+  inherit (facts) recipesRoot recipesUrl stateRoot cookidooCollection modelUrl model rerankModel speechModel calendarsRoot defaultCalendar syncCalendars budgetRoot
     paperlessUrl paperlessUser paperlessPasswordFile;
 
   fillFile = import ./fill.nix { inherit lib; };
@@ -41,7 +41,7 @@ let
   };
   # Drafts sit beside the library, so the site and shopping lists never see them.
   drafts = packaged "drafts" (mcp ++ [ cookbook pkgs.python3Packages.recipe-scrapers ]) {
-    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; inherit modelUrl model speechUrl;
+    library = "${recipesRoot}/library"; drafts = "${recipesRoot}/drafts"; inherit modelUrl model speechModel;
     ytDlp = lib.getExe pkgs.yt-dlp; curl = lib.getExe pkgs.curl; magick = lib.getExe' pkgs.imagemagick "magick";
   };
   agenda = packaged "agenda" (mcp ++ [ language ] ++ (with pkgs.python3Packages; [ icalendar recurring-ical-events tzdata ])) {

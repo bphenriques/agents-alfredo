@@ -4,7 +4,7 @@ let
   fillFile = import ./fill.nix { inherit lib; };
   fixture = { tokenFile = "token.json"; library = "${./fixtures}"; site = "https://recipes.test";
               collection = "test"; cookidoo = "cookidoo"; drafts = "drafts"; modelUrl = "http://model.test";
-              model = "test"; rerankModel = "rerank"; speechUrl = "http://speech.test"; ytDlp = "yt-dlp"; curl = "curl"; magick = "magick";
+              model = "test"; rerankModel = "rerank"; speechModel = "speech"; ytDlp = "yt-dlp"; curl = "curl"; magick = "magick";
               cook = lib.getExe pkgs.cook-cli; calendarsRoot = "calendars"; defaultCalendar = "personal"; syncCalendars = "true";
               fin = lib.getExe fin; budgetRoot = "budget"; paperlessUrl = "http://paperless.test"; paperlessUser = "test";
               paperlessPasswordFile = "password"; };

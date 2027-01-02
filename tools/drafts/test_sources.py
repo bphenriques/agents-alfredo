@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -80,3 +81,29 @@ def test_a_video_without_a_recipe_is_not_echoed(monkeypatch, tmp_path):
     monkeypatch.setattr(model, "ask_model", lambda prompt, schema: {"recipe": False})
     with pytest.raises(Refused, match="^No recipe here.$"):
         sources.from_video("https://www.instagram.com/reel/x")
+
+
+@pytest.mark.parametrize(
+    "reply, transcript, failed",
+    [
+        ({"text": "Torrar o pão."}, "Torrar o pão.", False),
+        ({"text": ""}, "(no speech)", False),
+        ({"error": "queue timed out"}, "(no speech)", True),
+    ],
+)
+def test_a_failed_transcription_is_noted_and_never_read_as_speech(monkeypatch, reply, transcript, failed):
+    asked = []
+
+    def run(args, **_):
+        if "--output" not in args:
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps(reply))
+        out = args[args.index("--output") + 1].rsplit("/", 1)[0]
+        Path(out, "caption.txt").write_text("Torradas")
+        Path(out, "thumbnail.txt").write_text("")
+        Path(out, "audio.m4a").touch()
+
+    monkeypatch.setattr(sources.subprocess, "run", run)
+    monkeypatch.setattr(sources, "from_text", lambda text: asked.append(text) or {"notes": []})
+    notes = sources.from_video("https://www.instagram.com/reel/x")["notes"]
+    assert asked == [f"Caption:\nTorradas\n\nTranscript:\n{transcript}"]
+    assert any("transcription failed" in note for note in notes) == failed

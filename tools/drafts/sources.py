@@ -1,6 +1,7 @@
 """Reading a recipe from its source: a web page, a video's caption and speech, or the user's words."""
 
 import html as markup
+import json
 import re
 import subprocess
 import tempfile
@@ -117,6 +118,30 @@ def visible(html):
     return re.sub(r"\s*\n\s*", "\n", markup.unescape(text)).strip()
 
 
+def transcribe(audio):
+    """What is said in an audio file, or None when speech-to-text failed."""
+    reply = subprocess.run(
+        [
+            config.CURL,
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--form",
+            f"model={config.SPEECH_MODEL}",
+            "--form",
+            f"file=@{audio}",
+            f"{config.MODEL_URL}/audio/transcriptions",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=deadline.left(),
+    )
+    if reply.returncode != 0:
+        return None
+    # The server reports its own failures as a 200 without a text.
+    return json.loads(reply.stdout).get("text")
+
+
 def from_video(url):
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(
@@ -142,33 +167,13 @@ def from_video(url):
         caption = Path(tmp, "caption.txt").read_text().strip()
         image = Path(tmp, "thumbnail.txt").read_text().strip() or None
         audio = next(Path(tmp).glob("audio.*"), None)
-        heard = (
-            subprocess.run(
-                [
-                    config.CURL,
-                    "--silent",
-                    "--show-error",
-                    "--fail",
-                    "--form",
-                    f"file=@{audio}",
-                    "--form",
-                    "response_format=text",
-                    config.SPEECH_URL,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=deadline.left(),
-            )
-            if audio
-            else None
-        )
-    transcript = heard.stdout.strip() if heard and heard.returncode == 0 else ""
-    heard_text = f"Caption:\n{caption or '(none)'}\n\nTranscript:\n{transcript or '(no speech)'}"
+        transcript = transcribe(audio) if audio else None
+    heard_text = f"Caption:\n{caption or '(none)'}\n\nTranscript:\n{(transcript or '').strip() or '(no speech)'}"
     recipe = from_text(heard_text)
-    if heard is None:
+    if audio is None:
         recipe["notes"].append("the video has no audio: only the caption was read")
-    elif heard.returncode != 0:
-        recipe["notes"].append("the transcription failed (speech-to-text unreachable): only the caption was read")
+    elif transcript is None:
+        recipe["notes"].append("the transcription failed (speech-to-text unavailable): only the caption was read")
     recipe["notes"].append("the steps were written by the model from the transcript")
     if image:
         recipe["notes"].append("photo: the video's cover, confirm it shows the dish or replace the .jpg")

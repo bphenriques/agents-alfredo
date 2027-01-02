@@ -16,7 +16,7 @@
       example = {
         vaultRoot = "/var/lib/vault"; recipesRoot = "/var/lib/recipes"; stateRoot = "/var/lib/hermes";
         recipesUrl = "https://recipes.test"; modelUrl = "http://model.test"; model = "test"; rerankModel = "rerank";
-        speechUrl = "http://speech.test"; cookidooCollection = "test";
+        speechModel = "speech"; cookidooCollection = "test";
         calendarsRoot = "/var/lib/calendars"; defaultCalendar = "personal"; syncCalendars = "/bin/true";
         budgetRoot = "/var/lib/vault/finance";
         paperlessUrl = "https://documents.example.com"; paperlessUser = "assistant"; paperlessPasswordFile = "/run/credentials/paperless-password";
